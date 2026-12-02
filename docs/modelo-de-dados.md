@@ -1,0 +1,104 @@
+# Modelo de dados
+
+Todos os registros têm `id`, `criado_em`, `atualizado_em` e `criado_por` (quem anotou).
+
+## Chiqueiro
+
+### `lote`
+| campo | tipo | observação |
+|---|---|---|
+| nome | texto | ex.: "Lote 12" |
+| data_entrada | data | |
+| quantidade_animais | inteiro | |
+| peso_medio_entrada_kg | decimal | opcional |
+| dias_previstos | inteiro | duração prevista até carregar (ex.: 110) |
+| data_prevista_carregamento | data | padrão = data_entrada + dias_previstos, editável |
+| data_carregamento | data | preenchida quando o lote sai |
+| peso_medio_saida_kg | decimal | opcional |
+| status | enum | `ativo`, `encerrado` |
+| observacoes | texto | |
+
+Calculados: **dias de lote** = hoje − data_entrada; **dias para carregar** =
+data_prevista_carregamento − hoje.
+
+### `racao`
+| campo | tipo | observação |
+|---|---|---|
+| lote_id | ref | |
+| data_hora | data/hora | |
+| quantidade_kg | decimal | |
+| tipo | texto | ex.: crescimento, terminação |
+| tipo_registro | enum | `fornecida` (trato) ou `recebida` (entrega) |
+
+### `vacinacao`
+| campo | tipo |
+|---|---|
+| lote_id | ref |
+| data | data |
+| vacina | texto |
+| dose | texto |
+| observacoes | texto |
+
+### `controle_rato`
+| campo | tipo |
+|---|---|
+| data | data |
+| produto | texto |
+| local | texto |
+| observacoes | texto |
+
+### `ocorrencia_chiqueiro`
+| campo | tipo | observação |
+|---|---|---|
+| lote_id | ref | |
+| data | data | |
+| tipo | enum | `morte`, `doenca`, `medicacao`, `outro` |
+| quantidade | inteiro | |
+| descricao | texto | |
+
+## Açude
+
+### `medicao_agua`
+| campo | tipo | observação |
+|---|---|---|
+| data_hora | data/hora | |
+| ph | decimal | |
+| temperatura_c | decimal | opcional |
+| oxigenio_mg_l | decimal | opcional |
+| amonia_mg_l | decimal | opcional |
+| transparencia_cm | decimal | opcional |
+| observacoes | texto | |
+
+### `alimentacao_peixe`
+| campo | tipo |
+|---|---|
+| data_hora | data/hora |
+| quantidade_kg | decimal |
+| tipo_racao | texto |
+
+### `configuracao_faixas`
+Faixa ideal de cada medição (ex.: pH mínimo/máximo) para destacar no gráfico e gerar alerta.
+
+## Piscina
+
+### `limpeza_piscina`
+| campo | tipo | observação |
+|---|---|---|
+| data | data | |
+| servicos | lista | aspirar, escovar, peneirar, cloro, ajuste de pH, retrolavagem do filtro |
+| produtos | texto | produto e quantidade |
+| ph_medido | decimal | opcional |
+| cloro_medido | decimal | opcional |
+| observacoes | texto | |
+
+## Diário de trabalho
+
+### `trabalho`
+| campo | tipo | observação |
+|---|---|---|
+| data | data | |
+| area | enum | chiqueiro, açude, piscina, cerca, roça, manutenção, outro |
+| descricao | texto | |
+| quem | texto | |
+| horas | decimal | opcional |
+| gasto_reais | decimal | opcional |
