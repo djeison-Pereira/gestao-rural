@@ -7,14 +7,16 @@
       até carregar, horários de trato).
 
 ## Etapa 1: MVP no celular (offline, um aparelho)
-- [ ] PWA instalável, dados guardados no próprio celular (IndexedDB).
-- [ ] Tela inicial com o resumo (dias de lote, dias para carregar, último pH, última limpeza).
-- [ ] Cadastro de lote e registros de ração, vacina, veneno para rato.
-- [ ] Registro de medições do açude.
-- [ ] Registro de limpeza da piscina.
-- [ ] Diário de trabalho.
-- [ ] Exportar/importar backup (JSON e CSV).
-- [ ] Publicar no GitHub Pages.
+- [x] PWA instalável, dados guardados no próprio celular (localStorage).
+- [x] Tela inicial com o resumo (dias de lote, dias para carregar, último pH, última limpeza).
+- [x] Cadastro de lote e registros de ração, vacina, veneno para rato, ocorrências; encerrar
+      lote e histórico de lotes.
+- [x] Registro de medições do açude, gráfico do pH com faixa ideal e alertas.
+- [x] Registro de limpeza da piscina.
+- [x] Diário de trabalho com filtro por área e totais do mês.
+- [x] Backup (baixar/restaurar JSON) e exportar CSV para planilha.
+- [ ] Publicar no GitHub Pages (precisa deixar o repositório público ou ter plano pago).
+- [ ] Testar no celular de verdade com quem vai usar.
 
 ## Etapa 2: vários celulares
 - [ ] Login simples e sincronização (ex.: Supabase ou Firebase).

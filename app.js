@@ -1,0 +1,812 @@
+'use strict';
+
+const VERSAO = '0.1.0';
+const CHAVE = 'sitio-app:v1';
+
+/* =====================================================================
+   Dados (guardados no próprio celular, em localStorage)
+   ===================================================================== */
+
+const CONFIG_PADRAO = {
+  nome: '',          // quem está usando este celular (vai em "criado_por")
+  diasLote: 115,     // duração padrão do lote até carregar
+  phMin: 6.5,        // faixa ideal do pH do açude
+  phMax: 8.5,
+  diasSemMedir: 3,   // avisar se passar disso sem medir o açude
+};
+
+const COLECOES = ['lotes', 'racao', 'vacinas', 'ratos', 'ocorrencias', 'medicoes', 'peixes', 'piscina', 'trabalhos'];
+
+function vazio() {
+  const d = { config: { ...CONFIG_PADRAO } };
+  COLECOES.forEach((c) => { d[c] = []; });
+  return d;
+}
+
+function normalizar(d) {
+  const base = vazio();
+  if (!d || typeof d !== 'object') return base;
+  COLECOES.forEach((c) => { base[c] = Array.isArray(d[c]) ? d[c] : []; });
+  base.config = { ...CONFIG_PADRAO, ...(d.config || {}) };
+  return base;
+}
+
+function carregar() {
+  try { return normalizar(JSON.parse(localStorage.getItem(CHAVE))); } catch { return vazio(); }
+}
+
+let db = carregar();
+
+function salvar() {
+  try {
+    localStorage.setItem(CHAVE, JSON.stringify(db));
+  } catch (e) {
+    avisar('Não consegui salvar! Faça um backup em ⚙️.');
+    throw e;
+  }
+}
+
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+
+function inserir(col, obj) {
+  const t = new Date().toISOString();
+  const r = { id: uid(), criado_em: t, atualizado_em: t, criado_por: db.config.nome || '', ...obj };
+  db[col].push(r);
+  salvar();
+  return r;
+}
+
+function atualizar(col, id, obj) {
+  const r = db[col].find((x) => x.id === id);
+  if (!r) return;
+  Object.assign(r, obj, { atualizado_em: new Date().toISOString() });
+  salvar();
+}
+
+function remover(col, id) {
+  db[col] = db[col].filter((x) => x.id !== id);
+  salvar();
+}
+
+/* =====================================================================
+   Datas e formatação
+   ===================================================================== */
+
+const pad = (n) => String(n).padStart(2, '0');
+const isoDia = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const hoje = () => isoDia(new Date());
+function agora() {
+  const d = new Date();
+  return `${isoDia(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+function paraData(s) {
+  const [y, m, d] = s.slice(0, 10).split('-').map(Number);
+  return new Date(y, m - 1, d);
+}
+/** Dias de `a` até `b` (b − a), contando só a data. */
+const difDias = (a, b) => Math.round((paraData(b) - paraData(a)) / 86400000);
+function somarDias(s, n) {
+  const d = paraData(s);
+  d.setDate(d.getDate() + n);
+  return isoDia(d);
+}
+function fmtData(s) {
+  if (!s) return '';
+  const [y, m, d] = s.slice(0, 10).split('-');
+  let r = `${d}/${m}/${y}`;
+  if (s.length > 10) r += ' ' + s.slice(11, 16);
+  return r;
+}
+function fmtNum(n, casas = 1) {
+  if (n === null || n === undefined || n === '' || Number.isNaN(n)) return '';
+  return Number(n).toLocaleString('pt-BR', { maximumFractionDigits: casas });
+}
+const plural = (n, um, varios) => `${fmtNum(n, 0)} ${Math.abs(n) === 1 ? um : varios}`;
+function haQuanto(s) {
+  const d = difDias(s, hoje());
+  if (d === 0) return 'hoje';
+  if (d === 1) return 'ontem';
+  if (d < 0) return `daqui a ${plural(-d, 'dia', 'dias')}`;
+  return `há ${plural(d, 'dia', 'dias')}`;
+}
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const quando = (r) => r.data_hora || r.data || '';
+const ordenar = (lista) => [...lista].sort((a, b) => quando(b).localeCompare(quando(a)) || (b.criado_em || '').localeCompare(a.criado_em || ''));
+const ultimo = (col) => ordenar(db[col])[0];
+const soma = (lista, k) => lista.reduce((t, r) => t + (Number(r[k]) || 0), 0);
+
+/* =====================================================================
+   Formulários: cada coleção descreve seus campos
+   ===================================================================== */
+
+const AREAS = ['Chiqueiro', 'Açude', 'Piscina', 'Cerca', 'Roça', 'Manutenção', 'Outro'];
+const SERVICOS_PISCINA = ['Aspirar', 'Escovar', 'Peneirar', 'Cloro', 'Ajuste de pH', 'Algicida', 'Clarificante', 'Retrolavagem do filtro', 'Limpar pré-filtro', 'Completar água'];
+const TRATO = 'Trato (fornecida)';
+const ENTREGA = 'Entrega (recebida)';
+
+// t: text | num | date | datetime | select | area | checks
+// req: obrigatório · def: valor padrão · lembrar: usa o último valor digitado · edicao: só aparece ao editar
+const obs = { k: 'obs', l: 'Observações', t: 'area' };
+const FORMS = {
+  lotes: {
+    titulo: 'Lote', campos: [
+      { k: 'nome', l: 'Nome do lote', t: 'text', req: 1, ph: 'Ex.: Lote 12', def: () => `Lote ${db.lotes.length + 1}` },
+      { k: 'data_entrada', l: 'Data de entrada', t: 'date', req: 1, def: hoje },
+      { k: 'quantidade', l: 'Quantidade de animais', t: 'num', req: 1, int: 1 },
+      { k: 'peso_entrada', l: 'Peso médio na entrada (kg)', t: 'num' },
+      { k: 'dias_previstos', l: 'Dias previstos até carregar', t: 'num', req: 1, int: 1, def: () => db.config.diasLote },
+      { k: 'data_carregamento', l: 'Data em que carregou (encerra o lote)', t: 'date', edicao: 1 },
+      { k: 'peso_saida', l: 'Peso médio na saída (kg)', t: 'num', edicao: 1 },
+      obs,
+    ],
+  },
+  racao: {
+    titulo: 'Ração', lote: 1, campos: [
+      { k: 'data_hora', l: 'Data e hora', t: 'datetime', req: 1, def: agora },
+      { k: 'tipo_registro', l: 'O que foi', t: 'select', op: [TRATO, ENTREGA], def: () => TRATO },
+      { k: 'kg', l: 'Quantidade (kg)', t: 'num', req: 1 },
+      { k: 'tipo', l: 'Tipo de ração', t: 'text', ph: 'Ex.: crescimento, terminação', lembrar: 1 },
+      obs,
+    ],
+  },
+  vacinas: {
+    titulo: 'Vacinação', lote: 1, campos: [
+      { k: 'data', l: 'Data', t: 'date', req: 1, def: hoje },
+      { k: 'vacina', l: 'Vacina / medicamento', t: 'text', req: 1 },
+      { k: 'dose', l: 'Dose', t: 'text', ph: 'Ex.: 2 ml, 1ª dose' },
+      { k: 'animais', l: 'Quantos animais', t: 'num', int: 1 },
+      obs,
+    ],
+  },
+  ratos: {
+    titulo: 'Veneno para rato', campos: [
+      { k: 'data', l: 'Data', t: 'date', req: 1, def: hoje },
+      { k: 'local', l: 'Onde foi posto', t: 'text', req: 1, lembrar: 1 },
+      { k: 'produto', l: 'Produto', t: 'text', lembrar: 1 },
+      obs,
+    ],
+  },
+  ocorrencias: {
+    titulo: 'Ocorrência', lote: 1, campos: [
+      { k: 'data', l: 'Data', t: 'date', req: 1, def: hoje },
+      { k: 'tipo', l: 'Tipo', t: 'select', op: ['Morte', 'Doença', 'Medicação', 'Outro'], def: () => 'Morte' },
+      { k: 'quantidade', l: 'Quantidade de animais', t: 'num', int: 1, def: () => 1 },
+      { k: 'descricao', l: 'O que aconteceu', t: 'area' },
+    ],
+  },
+  medicoes: {
+    titulo: 'Medição da água', campos: [
+      { k: 'data_hora', l: 'Data e hora', t: 'datetime', req: 1, def: agora },
+      { k: 'ph', l: 'pH', t: 'num', casas: 2 },
+      { k: 'temperatura', l: 'Temperatura (°C)', t: 'num' },
+      { k: 'oxigenio', l: 'Oxigênio dissolvido (mg/L)', t: 'num', casas: 2 },
+      { k: 'amonia', l: 'Amônia (mg/L)', t: 'num', casas: 2 },
+      { k: 'transparencia', l: 'Transparência (cm)', t: 'num' },
+      obs,
+    ],
+    validar: (v) => (['ph', 'temperatura', 'oxigenio', 'amonia', 'transparencia'].some((k) => v[k] !== '') ? '' : 'Preencha pelo menos uma medição.'),
+  },
+  peixes: {
+    titulo: 'Alimentação dos peixes', campos: [
+      { k: 'data_hora', l: 'Data e hora', t: 'datetime', req: 1, def: agora },
+      { k: 'kg', l: 'Quantidade (kg)', t: 'num', req: 1, lembrar: 1 },
+      { k: 'tipo', l: 'Tipo de ração', t: 'text', lembrar: 1 },
+      obs,
+    ],
+  },
+  piscina: {
+    titulo: 'Limpeza da piscina', campos: [
+      { k: 'data', l: 'Data', t: 'date', req: 1, def: hoje },
+      { k: 'servicos', l: 'O que foi feito', t: 'checks', op: SERVICOS_PISCINA },
+      { k: 'produtos', l: 'Produtos e quantidades', t: 'area', ph: 'Ex.: 200 g de cloro granulado' },
+      { k: 'ph', l: 'pH medido', t: 'num', casas: 2 },
+      { k: 'cloro', l: 'Cloro medido (ppm)', t: 'num', casas: 2 },
+      obs,
+    ],
+  },
+  trabalhos: {
+    titulo: 'Trabalho do dia', campos: [
+      { k: 'data', l: 'Data', t: 'date', req: 1, def: hoje },
+      { k: 'area', l: 'Área', t: 'select', op: AREAS, lembrar: 1, def: () => AREAS[0] },
+      { k: 'descricao', l: 'O que foi feito', t: 'area', req: 1 },
+      { k: 'quem', l: 'Quem fez', t: 'text', def: () => db.config.nome },
+      { k: 'horas', l: 'Horas trabalhadas', t: 'num' },
+      { k: 'gasto', l: 'Gasto (R$)', t: 'num', casas: 2 },
+    ],
+  },
+};
+
+function valorPadrao(col, c) {
+  if (c.lembrar) {
+    const u = ultimo(col);
+    if (u && u[c.k] !== undefined && u[c.k] !== '') return u[c.k];
+  }
+  if (c.def) return c.def();
+  return c.t === 'checks' ? [] : '';
+}
+
+function htmlCampo(c, v) {
+  const id = `f_${c.k}`;
+  const rotulo = `${esc(c.l)}${c.req ? ' <span class="req">*</span>' : ''}`;
+  const ph = c.ph ? ` placeholder="${esc(c.ph)}"` : '';
+  const req = c.req ? ' required' : '';
+  switch (c.t) {
+    case 'area':
+      return `<label class="campo">${rotulo}<textarea id="${id}" name="${c.k}"${ph}${req}>${esc(v)}</textarea></label>`;
+    case 'select':
+      return `<label class="campo">${rotulo}<select id="${id}" name="${c.k}">${c.op.map((o) => `<option${o === v ? ' selected' : ''}>${esc(o)}</option>`).join('')}</select></label>`;
+    case 'checks': {
+      const marcados = Array.isArray(v) ? v : [];
+      return `<fieldset class="campo"><legend>${rotulo}</legend><div class="opcoes">${c.op.map((o) =>
+        `<label><input type="checkbox" name="${c.k}" value="${esc(o)}"${marcados.includes(o) ? ' checked' : ''}>${esc(o)}</label>`).join('')}</div></fieldset>`;
+    }
+    case 'num':
+      return `<label class="campo">${rotulo}<input id="${id}" name="${c.k}" type="text" inputmode="${c.int ? 'numeric' : 'decimal'}" autocomplete="off" value="${esc(v === '' || v === null || v === undefined ? '' : String(v).replace('.', ','))}"${ph}${req}></label>`;
+    case 'date':
+      return `<label class="campo">${rotulo}<input id="${id}" name="${c.k}" type="date" value="${esc(v)}"${req}></label>`;
+    case 'datetime':
+      return `<label class="campo">${rotulo}<input id="${id}" name="${c.k}" type="datetime-local" value="${esc(v)}"${req}></label>`;
+    default:
+      return `<label class="campo">${rotulo}<input id="${id}" name="${c.k}" type="text" autocomplete="off" value="${esc(v)}"${ph}${req}></label>`;
+  }
+}
+
+function lerNumero(txt) {
+  const s = String(txt).trim().replace(/\s/g, '');
+  if (s === '') return '';
+  // aceita "1.234,5", "1234,5" e "1234.5"
+  const normal = s.includes(',') ? s.replace(/\./g, '').replace(',', '.') : s;
+  const n = Number(normal);
+  return Number.isFinite(n) ? n : NaN;
+}
+
+/**
+ * Abre o formulário de uma coleção.
+ * @param {string} col  coleção
+ * @param {object} [reg] registro existente (edição)
+ * @param {object} [pre] valores pré-preenchidos (novo registro)
+ */
+function abrirForm(col, reg, pre = {}) {
+  const f = FORMS[col];
+  const editando = !!reg;
+  const campos = f.campos.filter((c) => editando || !c.edicao || c.k in pre);
+  const dlg = document.getElementById('dlg');
+
+  dlg.innerHTML = `
+    <form novalidate>
+      <h2>${editando ? 'Editar' : 'Anotar'}: ${esc(pre._titulo || f.titulo)}</h2>
+      ${campos.map((c) => htmlCampo(c, editando ? (reg[c.k] ?? (c.t === 'checks' ? [] : '')) : (c.k in pre ? pre[c.k] : valorPadrao(col, c)))).join('')}
+      <div class="form-botoes">
+        <button type="button" class="sec" data-f="cancelar">Cancelar</button>
+        <button type="submit">Salvar</button>
+        ${editando ? '<button type="button" class="perigo" data-f="excluir">Excluir</button>' : ''}
+      </div>
+    </form>`;
+
+  const form = dlg.querySelector('form');
+
+  form.addEventListener('click', (e) => {
+    const a = e.target.closest('[data-f]')?.dataset.f;
+    if (a === 'cancelar') dlg.close();
+    if (a === 'excluir' && confirm('Excluir este registro? Não tem como desfazer.')) {
+      remover(col, reg.id);
+      dlg.close();
+      avisar('Excluído');
+      render();
+    }
+  });
+
+  form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    form.querySelectorAll('.erro').forEach((el) => el.classList.remove('erro'));
+    const v = {};
+    let problema = '';
+    for (const c of campos) {
+      if (c.t === 'checks') {
+        v[c.k] = [...form.querySelectorAll(`input[name="${c.k}"]:checked`)].map((i) => i.value);
+        continue;
+      }
+      const el = form.elements[c.k];
+      let val = el.value.trim();
+      if (c.t === 'num') {
+        val = lerNumero(val);
+        if (Number.isNaN(val) || (c.int && val !== '' && !Number.isInteger(val))) {
+          el.classList.add('erro');
+          problema ||= `"${c.l}" precisa ser um número${c.int ? ' inteiro' : ''}.`;
+          continue;
+        }
+      }
+      if (c.req && val === '') {
+        el.classList.add('erro');
+        problema ||= `Preencha "${c.l}".`;
+      }
+      v[c.k] = val;
+    }
+    if (!problema && f.validar) problema = f.validar(v);
+    if (problema) {
+      avisar(problema);
+      form.querySelector('.erro')?.focus();
+      return;
+    }
+    if (editando) {
+      atualizar(col, reg.id, v);
+    } else {
+      if (f.lote) v.lote_id = loteAtivo()?.id || null;
+      inserir(col, v);
+    }
+    dlg.close();
+    avisar('Salvo ✔');
+    render();
+  });
+
+  dlg.showModal();
+  // não abrir o teclado sozinho: foca o formulário, não o primeiro campo
+  form.querySelector('h2').setAttribute('tabindex', '-1');
+  form.querySelector('h2').focus();
+}
+
+/* =====================================================================
+   Regras do chiqueiro
+   ===================================================================== */
+
+const lotesAtivos = () => db.lotes.filter((l) => !l.data_carregamento).sort((a, b) => b.data_entrada.localeCompare(a.data_entrada));
+const loteAtivo = () => lotesAtivos()[0];
+
+function resumoLote(l) {
+  const fim = l.data_carregamento || hoje();
+  const previsao = somarDias(l.data_entrada, Number(l.dias_previstos) || 0);
+  const doLote = (col) => db[col].filter((r) => r.lote_id === l.id);
+  const mortes = soma(doLote('ocorrencias').filter((o) => o.tipo === 'Morte'), 'quantidade');
+  const tratos = doLote('racao').filter((r) => r.tipo_registro !== ENTREGA);
+  const racaoKg = soma(tratos, 'kg');
+  const vivos = (Number(l.quantidade) || 0) - mortes;
+  return {
+    dias: difDias(l.data_entrada, fim),
+    previsao,
+    faltam: difDias(hoje(), previsao),
+    mortes,
+    vivos,
+    racaoKg,
+    racaoPorAnimal: vivos > 0 ? racaoKg / vivos : 0,
+    ultimoTrato: ordenar(tratos)[0],
+    ultimaVacina: ordenar(doLote('vacinas'))[0],
+  };
+}
+
+function textoFaltam(r) {
+  if (r.faltam > 0) return `faltam <b>${plural(r.faltam, 'dia', 'dias')}</b> para carregar`;
+  if (r.faltam === 0) return '<b>carregamento previsto para hoje</b>';
+  return `<b>passou ${plural(-r.faltam, 'dia', 'dias')}</b> da previsão de carregar`;
+}
+
+/* =====================================================================
+   Regras do açude
+   ===================================================================== */
+
+function estadoAcude() {
+  const meds = ordenar(db.medicoes);
+  const ult = meds[0];
+  const ultPh = meds.find((m) => m.ph !== '' && m.ph !== undefined);
+  const { phMin, phMax, diasSemMedir } = db.config;
+  const alertas = [];
+  if (!ult) {
+    alertas.push(['atencao', 'Nenhuma medição anotada ainda.']);
+  } else {
+    const dias = difDias(ult.data_hora, hoje());
+    if (dias > diasSemMedir) alertas.push(['atencao', `Sem medir há ${plural(dias, 'dia', 'dias')}.`]);
+  }
+  if (ultPh && (ultPh.ph < phMin || ultPh.ph > phMax)) {
+    alertas.push(['alerta', `pH ${fmtNum(ultPh.ph, 2)} fora da faixa (${fmtNum(phMin, 2)} a ${fmtNum(phMax, 2)}).`]);
+  }
+  return { ult, ultPh, alertas, meds };
+}
+
+function graficoPh(meds) {
+  const pts = meds.filter((m) => m.ph !== '' && m.ph !== undefined).slice(0, 30).reverse();
+  if (pts.length < 2) return '<p class="suave">O gráfico do pH aparece a partir de 2 medições.</p>';
+  const { phMin, phMax } = db.config;
+  const W = 300, H = 120, ml = 24, mr = 6, mt = 8, mb = 16;
+  const vals = pts.map((p) => p.ph);
+  let lo = Math.floor(Math.min(...vals, phMin) - 0.3);
+  let hi = Math.ceil(Math.max(...vals, phMax) + 0.3);
+  if (hi - lo < 1) hi = lo + 1;
+  const x = (i) => ml + (i * (W - ml - mr)) / (pts.length - 1);
+  const y = (v) => mt + ((hi - v) * (H - mt - mb)) / (hi - lo);
+  const linha = pts.map((p, i) => `${x(i).toFixed(1)},${y(p.ph).toFixed(1)}`).join(' ');
+  const pontos = pts.map((p, i) => `<circle class="ponto${p.ph < phMin || p.ph > phMax ? ' fora' : ''}" cx="${x(i).toFixed(1)}" cy="${y(p.ph).toFixed(1)}" r="3"><title>${fmtData(p.data_hora)}: pH ${fmtNum(p.ph, 2)}</title></circle>`).join('');
+  return `<svg class="grafico" viewBox="0 0 ${W} ${H}" role="img" aria-label="Gráfico do pH nas últimas ${pts.length} medições">
+    <rect class="faixa" x="${ml}" width="${W - ml - mr}" y="${y(phMax).toFixed(1)}" height="${(y(phMin) - y(phMax)).toFixed(1)}"/>
+    <text x="0" y="${y(hi) + 3}">${hi}</text><text x="0" y="${y(lo) + 3}">${lo}</text>
+    <text x="${ml}" y="${H - 3}">${fmtData(pts[0].data_hora).slice(0, 5)}</text>
+    <text x="${W - mr}" y="${H - 3}" text-anchor="end">${fmtData(pts[pts.length - 1].data_hora).slice(0, 5)}</text>
+    <polyline class="linha" points="${linha}"/>${pontos}
+  </svg><p class="suave">Faixa verde: pH ideal (${fmtNum(phMin, 2)} a ${fmtNum(phMax, 2)}). Ponto vermelho: fora da faixa.</p>`;
+}
+
+/* =====================================================================
+   Pedaços de tela
+   ===================================================================== */
+
+const expandido = new Set();
+const LIMITE = 8;
+
+/** Lista de registros de uma coleção com botão "+ Anotar". */
+function secao(titulo, col, itens, linha, { pre, botao = '+ Anotar' } = {}) {
+  const todos = ordenar(itens);
+  const mostrar = expandido.has(col) ? todos : todos.slice(0, LIMITE);
+  const preAttr = pre ? ` data-pre='${esc(JSON.stringify(pre))}'` : '';
+  return `<section class="cartao">
+    <h2>${titulo}<button class="pequeno acao" data-novo="${col}"${preAttr}>${botao}</button></h2>
+    <ul class="lista">
+      ${mostrar.length ? mostrar.map((r) => {
+        const l = linha(r);
+        return `<li data-editar="${col}:${r.id}"><div><div class="p">${l.p}</div>${l.s ? `<div class="s">${l.s}</div>` : ''}</div><div class="d">${l.d ?? fmtData(quando(r))}</div></li>`;
+      }).join('') : '<li class="vazio">Nada anotado ainda.</li>'}
+    </ul>
+    ${todos.length > LIMITE ? `<button class="mais" data-expandir="${col}">${expandido.has(col) ? 'Mostrar menos' : `Ver todos (${todos.length})`}</button>` : ''}
+  </section>`;
+}
+
+const juntar = (...partes) => partes.filter((p) => p !== '' && p !== undefined && p !== null).join(' · ');
+const comObs = (r, ...partes) => juntar(...partes, r.obs ? esc(r.obs) : '');
+
+/* =====================================================================
+   Telas
+   ===================================================================== */
+
+const TELAS = {
+  inicio: { titulo: 'Sítio', render: telaInicio },
+  chiqueiro: { titulo: 'Chiqueiro', render: telaChiqueiro },
+  acude: { titulo: 'Açude', render: telaAcude },
+  piscina: { titulo: 'Piscina', render: telaPiscina },
+  trabalho: { titulo: 'Diário de trabalho', render: telaTrabalho },
+  mais: { titulo: 'Configurações e backup', render: telaMais },
+};
+
+function telaInicio() {
+  const l = loteAtivo();
+  let chiq;
+  if (l) {
+    const r = resumoLote(l);
+    chiq = `<div class="destaque">${plural(r.dias, 'dia', 'dias')} <small>de lote</small></div>
+      <div>${textoFaltam(r)} <span class="suave">(${fmtData(r.previsao)})</span></div>
+      <div class="suave">${esc(l.nome)} · ${plural(r.vivos, 'animal', 'animais')}${r.ultimoTrato ? ` · último trato ${haQuanto(r.ultimoTrato.data_hora)} às ${r.ultimoTrato.data_hora.slice(11, 16)}` : ''}</div>`;
+  } else {
+    chiq = '<div class="suave">Nenhum lote ativo. Toque para cadastrar.</div>';
+  }
+
+  const a = estadoAcude();
+  const acude = (a.ultPh
+    ? `<div class="destaque">pH ${fmtNum(a.ultPh.ph, 2)} <small>${haQuanto(a.ultPh.data_hora)}</small></div>`
+    : '<div class="suave">Nenhum pH anotado ainda.</div>')
+    + a.alertas.map(([cls, t]) => `<div class="${cls}">${t}</div>`).join('');
+
+  const p = ultimo('piscina');
+  const pisc = p
+    ? `<div class="destaque">${plural(difDias(p.data, hoje()), 'dia', 'dias')} <small>desde a última limpeza</small></div><div class="suave">${fmtData(p.data)}${p.servicos?.length ? ' · ' + esc(p.servicos.join(', ')) : ''}</div>`
+    : '<div class="suave">Nenhuma limpeza anotada ainda.</div>';
+
+  const trabs = ordenar(db.trabalhos).slice(0, 3);
+  const trab = trabs.length
+    ? `<ul class="lista">${trabs.map((t) => `<li data-editar="trabalhos:${t.id}"><div><div class="p">${esc(t.descricao)}</div><div class="s">${juntar(esc(t.area), esc(t.quem))}</div></div><div class="d">${fmtData(t.data)}</div></li>`).join('')}</ul>`
+    : '<div class="suave">Nenhum trabalho anotado ainda.</div>';
+
+  return `
+    <div class="rapidos">
+      <button data-novo="medicoes">💧 Anotar pH</button>
+      <button data-novo="racao">🌽 Trato de ração</button>
+      <button data-novo="trabalhos">📝 Trabalho do dia</button>
+      <button data-novo="piscina">🧽 Limpeza piscina</button>
+    </div>
+    <a class="cartao" href="#chiqueiro"><h2>🐷 Chiqueiro</h2>${chiq}</a>
+    <a class="cartao" href="#acude"><h2>🐟 Açude</h2>${acude}</a>
+    <a class="cartao" href="#piscina"><h2>🏊 Piscina</h2>${pisc}</a>
+    <section class="cartao"><h2>🛠️ Últimos trabalhos<a class="acao suave" href="#trabalho">ver todos</a></h2>${trab}</section>
+    ${db.config.nome ? '' : '<a class="cartao atencao" href="#mais">Toque aqui e coloque seu nome, para saber quem anotou cada coisa.</a>'}`;
+}
+
+function telaChiqueiro() {
+  const l = loteAtivo();
+  let topo;
+  if (l) {
+    const r = resumoLote(l);
+    topo = `<section class="cartao">
+      <h2>${esc(l.nome)}<button class="pequeno sec acao" data-editar="lotes:${l.id}">Editar</button></h2>
+      <div class="destaque">${plural(r.dias, 'dia', 'dias')} <small>de lote</small></div>
+      <div>${textoFaltam(r)}</div>
+      <div class="numeros">
+        <div><b>${fmtData(l.data_entrada)}</b><span>entrada</span></div>
+        <div><b>${fmtData(r.previsao)}</b><span>previsão de carregar</span></div>
+        <div><b>${fmtNum(r.vivos, 0)}</b><span>animais (entraram ${fmtNum(l.quantidade, 0)}${r.mortes ? `, ${fmtNum(r.mortes, 0)} morte${r.mortes > 1 ? 's' : ''}` : ''})</span></div>
+        <div><b>${fmtNum(r.racaoKg, 0)} kg</b><span>ração no lote${r.vivos > 0 ? ` (${fmtNum(r.racaoPorAnimal, 1)} kg/animal)` : ''}</span></div>
+      </div>
+      ${r.ultimaVacina ? `<div class="suave">Última vacina: ${esc(r.ultimaVacina.vacina)} em ${fmtData(r.ultimaVacina.data)}</div>` : ''}
+      ${lotesAtivos().length > 1 ? `<div class="atencao">Há ${lotesAtivos().length} lotes sem data de carregamento. Os registros novos vão para o mais recente.</div>` : ''}
+      <div class="linha-botoes"><button class="sec" data-encerrar="${l.id}">Carregou (encerrar lote)</button></div>
+    </section>`;
+  } else {
+    topo = `<section class="cartao"><h2>Nenhum lote ativo</h2>
+      <p class="suave">Cadastre o lote que entrou para acompanhar os dias, a ração e a previsão de carregar.</p>
+      <button data-novo="lotes">+ Novo lote</button></section>`;
+  }
+
+  const doLote = (col) => (l ? db[col].filter((r) => r.lote_id === l.id) : db[col].filter((r) => !r.lote_id));
+  const rotuloLote = l ? ' (lote atual)' : ' (sem lote)';
+
+  const encerrados = db.lotes.filter((x) => x.data_carregamento);
+
+  return topo
+    + secao(`🌽 Ração${rotuloLote}`, 'racao', doLote('racao'), (r) => ({
+      p: `${fmtNum(r.kg)} kg${r.tipo_registro === ENTREGA ? ' <span class="suave">(entrega recebida)</span>' : ''}`,
+      s: comObs(r, esc(r.tipo)),
+    }))
+    + secao(`💉 Vacinação${rotuloLote}`, 'vacinas', doLote('vacinas'), (r) => ({
+      p: esc(r.vacina),
+      s: comObs(r, esc(r.dose), r.animais ? plural(r.animais, 'animal', 'animais') : ''),
+    }))
+    + secao('🐀 Veneno para rato', 'ratos', db.ratos, (r) => ({
+      p: esc(r.local),
+      s: comObs(r, esc(r.produto)),
+    }))
+    + secao(`⚠️ Ocorrências${rotuloLote}`, 'ocorrencias', doLote('ocorrencias'), (r) => ({
+      p: `${esc(r.tipo)}${r.quantidade ? ` · ${fmtNum(r.quantidade, 0)}` : ''}`,
+      s: esc(r.descricao),
+    }))
+    + (l ? `<div class="linha-botoes" style="margin-bottom:12px"><button class="sec" data-novo="lotes">+ Cadastrar outro lote</button></div>` : '')
+    + secao('📦 Lotes anteriores', 'lotes', encerrados, (x) => {
+      const r = resumoLote(x);
+      return {
+        p: esc(x.nome),
+        s: juntar(`${fmtData(x.data_entrada)} a ${fmtData(x.data_carregamento)}`, plural(r.dias, 'dia', 'dias'), plural(r.vivos, 'animal', 'animais'), `${fmtNum(r.racaoKg, 0)} kg de ração`),
+        d: '',
+      };
+    }, { botao: '+ Lote' });
+}
+
+function telaAcude() {
+  const a = estadoAcude();
+  const u = a.ult;
+  const topo = `<section class="cartao">
+    <h2>💧 Água do açude<button class="pequeno acao" data-novo="medicoes">+ Medir</button></h2>
+    ${a.ultPh ? `<div class="destaque">pH ${fmtNum(a.ultPh.ph, 2)} <small>${haQuanto(a.ultPh.data_hora)}</small></div>` : ''}
+    ${u ? `<div class="suave">Última medição ${fmtData(u.data_hora)}${u.temperatura !== '' && u.temperatura !== undefined ? ` · ${fmtNum(u.temperatura)} °C` : ''}${u.oxigenio !== '' && u.oxigenio !== undefined ? ` · O₂ ${fmtNum(u.oxigenio, 2)} mg/L` : ''}</div>` : ''}
+    ${a.alertas.map(([cls, t]) => `<div class="${cls}">${t}</div>`).join('') || '<div class="ok">Tudo dentro do esperado.</div>'}
+    ${graficoPh(a.meds)}
+  </section>`;
+
+  return topo
+    + secao('📋 Medições', 'medicoes', db.medicoes, (r) => ({
+      p: juntar(
+        r.ph !== '' && r.ph !== undefined ? `pH ${fmtNum(r.ph, 2)}` : '',
+        r.temperatura !== '' && r.temperatura !== undefined ? `${fmtNum(r.temperatura)} °C` : '',
+      ) || 'Medição',
+      s: comObs(r,
+        r.oxigenio !== '' && r.oxigenio !== undefined ? `O₂ ${fmtNum(r.oxigenio, 2)}` : '',
+        r.amonia !== '' && r.amonia !== undefined ? `amônia ${fmtNum(r.amonia, 2)}` : '',
+        r.transparencia !== '' && r.transparencia !== undefined ? `transp. ${fmtNum(r.transparencia)} cm` : ''),
+    }), { botao: '+ Medir' })
+    + secao('🐟 Alimentação dos peixes', 'peixes', db.peixes, (r) => ({
+      p: `${fmtNum(r.kg)} kg`,
+      s: comObs(r, esc(r.tipo)),
+    }));
+}
+
+function telaPiscina() {
+  const p = ultimo('piscina');
+  const topo = `<section class="cartao">
+    <h2>🏊 Piscina<button class="pequeno acao" data-novo="piscina">+ Limpeza</button></h2>
+    ${p ? `<div class="destaque">${plural(difDias(p.data, hoje()), 'dia', 'dias')} <small>desde a última limpeza</small></div><div class="suave">${fmtData(p.data)}</div>`
+    : '<div class="suave">Nenhuma limpeza anotada ainda.</div>'}
+  </section>`;
+  return topo + secao('🧽 Limpezas', 'piscina', db.piscina, (r) => ({
+    p: r.servicos?.length ? esc(r.servicos.join(', ')) : 'Limpeza',
+    s: comObs(r, esc(r.produtos),
+      r.ph !== '' && r.ph !== undefined ? `pH ${fmtNum(r.ph, 2)}` : '',
+      r.cloro !== '' && r.cloro !== undefined ? `cloro ${fmtNum(r.cloro, 2)} ppm` : ''),
+  }), { botao: '+ Limpeza' });
+}
+
+let filtroArea = '';
+
+function telaTrabalho() {
+  const mes = hoje().slice(0, 7);
+  const lista = db.trabalhos.filter((t) => !filtroArea || t.area === filtroArea);
+  const doMes = lista.filter((t) => t.data.startsWith(mes));
+  return `<div class="filtro">
+      <select id="filtro-area" aria-label="Filtrar por área">
+        <option value="">Todas as áreas</option>
+        ${AREAS.map((a) => `<option${a === filtroArea ? ' selected' : ''}>${a}</option>`).join('')}
+      </select>
+    </div>
+    <section class="cartao"><h2>Este mês${filtroArea ? ` · ${esc(filtroArea)}` : ''}</h2>
+      <div class="numeros">
+        <div><b>${doMes.length}</b><span>trabalhos anotados</span></div>
+        <div><b>${fmtNum(soma(doMes, 'horas'))} h</b><span>trabalhadas</span></div>
+        <div><b>R$ ${fmtNum(soma(doMes, 'gasto'), 2)}</b><span>de gastos</span></div>
+      </div>
+    </section>`
+    + secao('📝 Trabalhos', 'trabalhos', lista, (r) => ({
+      p: esc(r.descricao),
+      s: juntar(esc(r.area), esc(r.quem), r.horas ? `${fmtNum(r.horas)} h` : '', r.gasto ? `R$ ${fmtNum(r.gasto, 2)}` : ''),
+    }), { pre: filtroArea ? { area: filtroArea } : undefined });
+}
+
+function telaMais() {
+  const c = db.config;
+  const total = COLECOES.reduce((t, k) => t + db[k].length, 0);
+  return `<section class="cartao"><h2>👤 Quem está usando este celular</h2>
+      <label class="campo">Seu nome<input id="cfg-nome" value="${esc(c.nome)}" autocomplete="name" placeholder="Ex.: Djeison"></label>
+    </section>
+    <section class="cartao"><h2>⚙️ Ajustes</h2>
+      <label class="campo">Dias previstos de lote (padrão)<input id="cfg-diasLote" inputmode="numeric" value="${c.diasLote}"></label>
+      <label class="campo">pH ideal mínimo<input id="cfg-phMin" inputmode="decimal" value="${String(c.phMin).replace('.', ',')}"></label>
+      <label class="campo">pH ideal máximo<input id="cfg-phMax" inputmode="decimal" value="${String(c.phMax).replace('.', ',')}"></label>
+      <label class="campo">Avisar se ficar mais de quantos dias sem medir o açude<input id="cfg-diasSemMedir" inputmode="numeric" value="${c.diasSemMedir}"></label>
+      <button data-salvar-config>Salvar ajustes</button>
+    </section>
+    <section class="cartao"><h2>💾 Backup</h2>
+      <p class="suave">Os dados ficam guardados <b>só neste celular</b> (${plural(total, 'registro', 'registros')}). Faça backup de vez em quando e guarde o arquivo no Drive ou mande no WhatsApp.</p>
+      <div class="linha-botoes">
+        <button data-backup>Baixar backup</button>
+        <button class="sec" data-restaurar>Restaurar backup</button>
+      </div>
+      <input type="file" id="arq-backup" accept="application/json,.json" hidden>
+      <h2 style="margin-top:16px">📊 Planilha (CSV)</h2>
+      <div class="filtro">
+        <select id="csv-col">${COLECOES.map((k) => `<option value="${k}">${esc(FORMS[k].titulo)} (${db[k].length})</option>`).join('')}</select>
+        <button class="sec" data-csv>Baixar</button>
+      </div>
+    </section>
+    <p class="suave" style="text-align:center">Sítio app · versão ${VERSAO}</p>`;
+}
+
+/* =====================================================================
+   Backup e CSV
+   ===================================================================== */
+
+function baixar(nome, conteudo, tipo) {
+  const url = URL.createObjectURL(new Blob([conteudo], { type: tipo }));
+  const a = Object.assign(document.createElement('a'), { href: url, download: nome });
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+}
+
+function baixarBackup() {
+  const dados = { app: 'sitio-app', versao: VERSAO, exportado_em: new Date().toISOString(), ...db };
+  baixar(`sitio-backup-${hoje()}.json`, JSON.stringify(dados, null, 2), 'application/json');
+  avisar('Backup baixado');
+}
+
+function restaurarBackup(arquivo) {
+  const leitor = new FileReader();
+  leitor.onload = () => {
+    let dados;
+    try { dados = JSON.parse(leitor.result); } catch { avisar('Arquivo inválido.'); return; }
+    if (dados.app !== 'sitio-app') { avisar('Esse arquivo não é um backup do Sítio app.'); return; }
+    const novo = normalizar(dados);
+    const total = COLECOES.reduce((t, k) => t + novo[k].length, 0);
+    if (!confirm(`Restaurar backup de ${fmtData((dados.exportado_em || '').slice(0, 10))} com ${total} registros?\n\nIsso SUBSTITUI tudo o que está neste celular agora.`)) return;
+    db = novo;
+    salvar();
+    avisar('Backup restaurado');
+    render();
+  };
+  leitor.readAsText(arquivo);
+}
+
+function baixarCsv(col) {
+  const regs = ordenar(db[col]);
+  const campos = FORMS[col].campos.map((c) => c.k);
+  const extras = ['criado_por', 'criado_em'];
+  if (FORMS[col].lote) extras.unshift('lote');
+  const cab = [...FORMS[col].campos.map((c) => c.l), ...extras];
+  const nomeLote = (id) => db.lotes.find((l) => l.id === id)?.nome || '';
+  const cel = (v) => {
+    if (Array.isArray(v)) v = v.join(', ');
+    if (typeof v === 'number') v = String(v).replace('.', ',');
+    const s = String(v ?? '');
+    return /[";\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  };
+  const linhas = regs.map((r) => [...campos.map((k) => r[k]), ...extras.map((k) => (k === 'lote' ? nomeLote(r.lote_id) : r[k]))].map(cel).join(';'));
+  // BOM + ";" para o Excel em português abrir certinho
+  baixar(`sitio-${col}-${hoje()}.csv`, '﻿' + [cab.map(cel).join(';'), ...linhas].join('\r\n'), 'text/csv');
+}
+
+function salvarConfig() {
+  const n = (id) => lerNumero(document.getElementById(id).value);
+  const novo = {
+    nome: document.getElementById('cfg-nome').value.trim(),
+    diasLote: n('cfg-diasLote'),
+    phMin: n('cfg-phMin'),
+    phMax: n('cfg-phMax'),
+    diasSemMedir: n('cfg-diasSemMedir'),
+  };
+  if ([novo.diasLote, novo.phMin, novo.phMax, novo.diasSemMedir].some((v) => v === '' || Number.isNaN(v))) {
+    avisar('Confira os números dos ajustes.');
+    return;
+  }
+  if (novo.phMin >= novo.phMax) { avisar('O pH mínimo tem que ser menor que o máximo.'); return; }
+  db.config = { ...db.config, ...novo };
+  salvar();
+  avisar('Ajustes salvos');
+}
+
+/* =====================================================================
+   Navegação e eventos
+   ===================================================================== */
+
+let avisoTimer;
+function avisar(txt) {
+  const el = document.getElementById('aviso');
+  el.textContent = txt;
+  el.classList.add('on');
+  clearTimeout(avisoTimer);
+  avisoTimer = setTimeout(() => el.classList.remove('on'), 2600);
+}
+
+const telaAtual = () => (TELAS[location.hash.slice(1)] ? location.hash.slice(1) : 'inicio');
+
+function render() {
+  const nome = telaAtual();
+  const t = TELAS[nome];
+  document.getElementById('titulo').textContent = t.titulo;
+  document.getElementById('tela').innerHTML = t.render();
+  document.querySelectorAll('.abas a').forEach((a) => a.classList.toggle('ativa', a.dataset.aba === nome));
+}
+
+document.addEventListener('click', (e) => {
+  const el = e.target.closest('[data-novo],[data-editar],[data-expandir],[data-encerrar],[data-backup],[data-restaurar],[data-csv],[data-salvar-config]');
+  if (!el) return;
+  const d = el.dataset;
+
+  if (d.novo) {
+    e.preventDefault();
+    e.stopPropagation();
+    abrirForm(d.novo, null, d.pre ? JSON.parse(d.pre) : {});
+  } else if (d.editar) {
+    e.preventDefault();
+    const [col, id] = d.editar.split(':');
+    const reg = db[col].find((r) => r.id === id);
+    if (reg) abrirForm(col, reg);
+  } else if (d.expandir) {
+    expandido.has(d.expandir) ? expandido.delete(d.expandir) : expandido.add(d.expandir);
+    render();
+  } else if (d.encerrar) {
+    const lote = db.lotes.find((l) => l.id === d.encerrar);
+    abrirForm('lotes', { ...lote, data_carregamento: lote.data_carregamento || hoje() });
+  } else if ('backup' in d) {
+    baixarBackup();
+  } else if ('restaurar' in d) {
+    document.getElementById('arq-backup').click();
+  } else if ('csv' in d) {
+    baixarCsv(document.getElementById('csv-col').value);
+  } else if ('salvarConfig' in d) {
+    salvarConfig();
+  }
+});
+
+document.addEventListener('change', (e) => {
+  if (e.target.id === 'filtro-area') { filtroArea = e.target.value; render(); }
+  if (e.target.id === 'arq-backup' && e.target.files[0]) restaurarBackup(e.target.files[0]);
+});
+
+// fechar o formulário tocando fora dele
+document.getElementById('dlg').addEventListener('click', (e) => { if (e.target.id === 'dlg') e.target.close(); });
+
+window.addEventListener('hashchange', () => { render(); window.scrollTo(0, 0); });
+
+// outro aparelho/aba mudou os dados (ex.: duas abas abertas)
+window.addEventListener('storage', (e) => { if (e.key === CHAVE) { db = carregar(); render(); } });
+
+// ao voltar para o app num outro dia, "dias de lote" etc. precisam recalcular
+document.addEventListener('visibilitychange', () => { if (!document.hidden && !document.getElementById('dlg').open) render(); });
+
+render();
+
+if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+  navigator.serviceWorker.register('sw.js').catch(() => {});
+}
+// pede ao navegador para não apagar os dados quando faltar espaço
+navigator.storage?.persist?.().catch(() => {});

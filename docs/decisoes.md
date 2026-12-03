@@ -7,8 +7,17 @@
 - Se um dia precisar de app nativo, dá para empacotar (Capacitor) ou migrar para
   React Native/Expo reaproveitando a lógica.
 
+## Decidido na Etapa 1
+- **HTML/JS puro, sem build**: o app é pequeno; sem dependências para atualizar e dá para
+  publicar copiando os arquivos.
+- **localStorage** em vez de IndexedDB: o volume é pequeno (texto; anos de anotações cabem em
+  poucos MB) e o código fica bem mais simples. O app pede ao navegador armazenamento
+  persistente. Se crescer (fotos), migrar para IndexedDB.
+- **Formulários descritos por dados** (`FORMS` em `app.js`): para adicionar um campo novo,
+  basta incluir uma linha na lista de campos da coleção.
+- Números aceitam vírgula (`23,5`).
+
 ## Pontos em aberto
-- Framework da interface: HTML/JS puro × React/Vite (decidir no início da Etapa 1).
 - Sincronização entre irmãos: Supabase × Firebase × planilha Google (Etapa 2).
 - Repositório privado: o GitHub Pages em repositório privado exige plano pago; para publicar
   de graça, tornar o repositório público (os **dados** ficam no celular/banco, não no repo).

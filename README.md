@@ -48,10 +48,32 @@ ração, vacinas, veneno para rato etc.
 - Mais de uma pessoa usando (irmãos) vendo os mesmos dados.
 - Exportar os dados (planilha/CSV) e fazer backup.
 
-## Tecnologia (proposta)
-Ver [docs/decisoes.md](docs/decisoes.md). Resumo: começar como **PWA** (app web instalável
-no celular, funciona offline), publicado no GitHub Pages; sincronização entre celulares numa
-segunda etapa.
+## Tecnologia
+**PWA** em HTML/CSS/JavaScript puro, sem etapa de build: app web instalável no celular que
+funciona offline. Ver [docs/decisoes.md](docs/decisoes.md).
+
+| arquivo | o que é |
+|---|---|
+| `index.html` | casca da página (topo, abas, diálogo) |
+| `app.js` | dados, formulários, telas, backup |
+| `style.css` | visual (pensado para celular) |
+| `sw.js` | service worker: abre sem internet |
+| `manifest.webmanifest`, `icons/` | instalação na tela inicial |
+
+### Rodar no computador
+```powershell
+python -m http.server 5173
+```
+Depois abrir http://localhost:5173.
+
+### Instalar no celular
+Com o app publicado (GitHub Pages), abrir o endereço no Chrome do celular → menu ⋮ →
+**Adicionar à tela inicial / Instalar app**.
+
+### Onde ficam os dados
+No próprio celular (armazenamento do navegador). **Não** vão para o GitHub. Para não perder,
+usar ⚙️ → **Baixar backup** de vez em quando; o mesmo arquivo serve para passar os dados para
+outro celular (**Restaurar backup**). Também dá para baixar cada parte como planilha (CSV).
 
 ## Documentação
 - [docs/modelo-de-dados.md](docs/modelo-de-dados.md): tabelas e campos.

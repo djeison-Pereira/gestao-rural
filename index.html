@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#2e6b34">
+  <meta name="description" content="Anotações do sítio: chiqueiro, açude, piscina e diário de trabalho.">
+  <title>Sítio</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/icon-180.png">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="topo">
+    <h1 id="titulo">Sítio</h1>
+    <a href="#mais" class="topo-btn" aria-label="Configurações e backup">⚙️</a>
+  </header>
+
+  <main id="tela" aria-live="polite"></main>
+
+  <nav class="abas" aria-label="Seções">
+    <a href="#inicio" data-aba="inicio"><span>🏠</span>Início</a>
+    <a href="#chiqueiro" data-aba="chiqueiro"><span>🐷</span>Chiqueiro</a>
+    <a href="#acude" data-aba="acude"><span>🐟</span>Açude</a>
+    <a href="#piscina" data-aba="piscina"><span>🏊</span>Piscina</a>
+    <a href="#trabalho" data-aba="trabalho"><span>🛠️</span>Trabalho</a>
+  </nav>
+
+  <dialog id="dlg"></dialog>
+  <div id="aviso" role="status"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>
