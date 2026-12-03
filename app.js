@@ -17,7 +17,7 @@ const CONFIG_PADRAO = {
   diasSemMedir: 3,   // avisar se passar disso sem medir o açude
 };
 
-const COLECOES = ['lotes', 'racao', 'vacinas', 'ratos', 'ocorrencias', 'medicoes', 'peixes', 'piscina', 'trabalhos'];
+const COLECOES = ['lotes', 'racao', 'vacinas', 'ratos', 'ocorrencias', 'medicoes', 'tratador', 'piscina', 'trabalhos'];
 
 function vazio() {
   const d = { config: { ...CONFIG_PADRAO } };
@@ -182,14 +182,19 @@ const FORMS = {
       { k: 'ph', l: 'pH', t: 'num', casas: 2 },
       { k: 'oxigenio', l: 'Oxigênio (mg/L)', t: 'num', casas: 2 },
       { k: 'amonia', l: 'Amônia (mg/L)', t: 'num', casas: 2 },
+      { k: 'temperatura', l: 'Temperatura (°C)', t: 'num' },
+      { k: 'transparencia', l: 'Transparência (cm)', t: 'num' },
       obs,
     ],
-    validar: (v) => (['ph', 'oxigenio', 'amonia'].some((k) => v[k] !== '') ? '' : 'Preencha pelo menos uma medição.'),
+    validar: (v) => (['ph', 'oxigenio', 'amonia', 'temperatura', 'transparencia'].some((k) => v[k] !== '') ? '' : 'Preencha pelo menos uma medição.'),
   },
-  peixes: {
-    titulo: 'Alimentação dos peixes', campos: [
-      { k: 'data_hora', l: 'Data e hora', t: 'datetime', req: 1, def: agora },
-      { k: 'kg', l: 'Quantidade (kg)', t: 'num', req: 1, lembrar: 1 },
+  tratador: {
+    titulo: 'Programação do tratador', campos: [
+      { k: 'data', l: 'Vale a partir de', t: 'date', req: 1, def: hoje },
+      { k: 'horarios', l: 'Horários que liga', t: 'horarios', req: 1, lembrar: 1, ph: 'Ex.: 7:00, 11:00, 16:30' },
+      { k: 'segundos', l: 'Tempo ligado em cada horário (segundos)', t: 'num', req: 1, lembrar: 1 },
+      { k: 'vazao', l: 'Quanto o motor joga por segundo (gramas)', t: 'num', req: 1, lembrar: 1,
+        ajuda: 'Para descobrir: ligue o motor 10 segundos com um balde na saída, pese a ração e divida por 10.' },
       { k: 'tipo', l: 'Tipo de ração', t: 'text', lembrar: 1 },
       obs,
     ],
@@ -230,6 +235,12 @@ function htmlCampo(c, v) {
   const rotulo = `${esc(c.l)}${c.req ? ' <span class="req">*</span>' : ''}`;
   const ph = c.ph ? ` placeholder="${esc(c.ph)}"` : '';
   const req = c.req ? ' required' : '';
+  const ajuda = c.ajuda ? `<span class="suave ajuda">${esc(c.ajuda)}</span>` : '';
+  if (c.t === 'horarios') {
+    const txt = Array.isArray(v) ? v.join(', ') : v;
+    return `<label class="campo">${rotulo}<input id="${id}" name="${c.k}" type="text" inputmode="text" autocomplete="off" value="${esc(txt)}"${ph}${req}>${ajuda || '<span class="suave ajuda">Separe por vírgula. Pode escrever 7, 7h, 7:30 ou 7h30.</span>'}</label>`;
+  }
+  if (ajuda) return htmlCampo({ ...c, ajuda: '' }, v).replace(/<\/label>$/, `${ajuda}</label>`);
   switch (c.t) {
     case 'area':
       return `<label class="campo">${rotulo}<textarea id="${id}" name="${c.k}"${ph}${req}>${esc(v)}</textarea></label>`;
@@ -258,6 +269,21 @@ function lerNumero(txt) {
   const normal = s.includes(',') ? s.replace(/\./g, '').replace(',', '.') : s;
   const n = Number(normal);
   return Number.isFinite(n) ? n : NaN;
+}
+
+/** "7, 11h30; 16:00" → ["07:00", "11:30", "16:00"]. Retorna null se algum não for horário. */
+function lerHorarios(txt) {
+  const partes = String(txt).split(/[,;\s]+/).filter(Boolean);
+  const res = [];
+  for (const p of partes) {
+    const m = p.toLowerCase().match(/^(\d{1,2})(?:[:h.](\d{2})?)?h?$/);
+    if (!m) return null;
+    const h = Number(m[1]);
+    const min = Number(m[2] || 0);
+    if (h > 23 || min > 59) return null;
+    res.push(`${pad(h)}:${pad(min)}`);
+  }
+  return [...new Set(res)].sort();
 }
 
 /**
@@ -308,6 +334,20 @@ function abrirForm(col, reg, pre = {}) {
       }
       const el = form.elements[c.k];
       let val = el.value.trim();
+      if (c.t === 'horarios') {
+        const h = lerHorarios(val);
+        if (h === null) {
+          el.classList.add('erro');
+          problema ||= `"${c.l}": não entendi algum horário. Use por exemplo 7:00, 11:30.`;
+          continue;
+        }
+        if (c.req && !h.length) {
+          el.classList.add('erro');
+          problema ||= `Preencha "${c.l}".`;
+        }
+        v[c.k] = h;
+        continue;
+      }
       if (c.t === 'num') {
         val = lerNumero(val);
         if (Number.isNaN(val) || (c.int && val !== '' && !Number.isInteger(val))) {
@@ -391,6 +431,10 @@ const resumoMedicao = (m) => juntar(
   tem(m.oxigenio) ? `O₂ ${fmtNum(m.oxigenio, 2)}` : '',
   tem(m.amonia) ? `amônia ${fmtNum(m.amonia, 2)}` : '',
 );
+const extrasMedicao = (m) => juntar(
+  tem(m.temperatura) ? `${fmtNum(m.temperatura)} °C` : '',
+  tem(m.transparencia) ? `transparência ${fmtNum(m.transparencia)} cm` : '',
+);
 
 function estadoAcude() {
   const meds = ordenar(db.medicoes);
@@ -417,6 +461,32 @@ function estadoAcude() {
   }
   return { ult, ultPh, alertas, meds };
 }
+
+/* ---------- tratador automático ----------
+   Cada programação vale da sua data até a data da próxima. A ração jogada é calculada:
+   kg por vez = segundos × gramas/segundo ÷ 1000; kg por dia = kg por vez × nº de horários. */
+
+function programacoesTratador() {
+  const progs = [...db.tratador].sort((a, b) => a.data.localeCompare(b.data) || (a.criado_em || '').localeCompare(b.criado_em || ''));
+  const h = hoje();
+  const horaAgora = agora().slice(11, 16);
+  return progs.map((p, i) => {
+    const n = (p.horarios || []).length;
+    const kgVez = ((Number(p.segundos) || 0) * (Number(p.vazao) || 0)) / 1000;
+    const prox = progs[i + 1];
+    const futura = p.data > h;
+    const ate = prox && prox.data <= h ? prox.data : null; // fim (exclusivo); null = vale até agora
+    let vezes = 0;
+    if (!futura) {
+      vezes = ate
+        ? difDias(p.data, ate) * n
+        : difDias(p.data, h) * n + (p.horarios || []).filter((x) => x <= horaAgora).length;
+    }
+    return { ...p, n, kgVez, kgDia: kgVez * n, futura, ate, atual: !futura && !ate, vezes, kgTotal: vezes * kgVez };
+  });
+}
+
+const tratadorAtual = () => programacoesTratador().find((p) => p.atual);
 
 function graficoPh(meds) {
   const pts = meds.filter((m) => m.ph !== '' && m.ph !== undefined).slice(0, 30).reverse();
@@ -499,6 +569,9 @@ function telaInicio() {
     + (a.ult && (tem(a.ult.oxigenio) || tem(a.ult.amonia)) ? `<div class="suave">${juntar(tem(a.ult.oxigenio) ? `O₂ ${fmtNum(a.ult.oxigenio, 2)} mg/L` : '', tem(a.ult.amonia) ? `amônia ${fmtNum(a.ult.amonia, 2)} mg/L` : '')}</div>` : '')
     + a.alertas.map(([cls, t]) => `<div class="${cls}">${t}</div>`).join('');
 
+  const trat = tratadorAtual();
+  const tratTxt = trat ? `<div class="suave">Tratador: ${fmtNum(trat.kgDia, 2)} kg/dia · ${trat.horarios.join(', ')}</div>` : '';
+
   const p = ultimo('piscina');
   const pisc = p
     ? `<div class="destaque">${plural(difDias(p.data, hoje()), 'dia', 'dias')} <small>desde a última limpeza</small></div><div class="suave">${fmtData(p.data)}${p.servicos?.length ? ' · ' + esc(p.servicos.join(', ')) : ''}</div>`
@@ -517,7 +590,7 @@ function telaInicio() {
       <button data-novo="piscina">🧽 Limpeza piscina</button>
     </div>
     <a class="cartao" href="#chiqueiro"><h2>🐷 Chiqueiro</h2>${chiq}</a>
-    <a class="cartao" href="#acude"><h2>🐟 Açude</h2>${acude}</a>
+    <a class="cartao" href="#acude"><h2>🐟 Açude</h2>${acude}${tratTxt}</a>
     <a class="cartao" href="#piscina"><h2>🏊 Piscina</h2>${pisc}</a>
     <section class="cartao"><h2>🛠️ Últimos trabalhos<a class="acao suave" href="#trabalho">ver todos</a></h2>${trab}</section>
     ${db.config.nome ? '' : '<a class="cartao atencao" href="#mais">Toque aqui e coloque seu nome, para saber quem anotou cada coisa.</a>'}`;
@@ -590,20 +663,48 @@ function telaAcude() {
     ${u ? `<div class="numeros">
       <div><b>${tem(u.oxigenio) ? fmtNum(u.oxigenio, 2) : '–'}</b><span>oxigênio (mg/L)</span></div>
       <div><b>${tem(u.amonia) ? fmtNum(u.amonia, 2) : '–'}</b><span>amônia (mg/L)</span></div>
-    </div><div class="suave">Última medição ${fmtData(u.data_hora)}</div>` : ''}
+    </div><div class="suave">${juntar(`Última medição ${fmtData(u.data_hora)}`, extrasMedicao(u))}</div>` : ''}
     ${a.alertas.map(([cls, t]) => `<div class="${cls}">${t}</div>`).join('') || '<div class="ok">Tudo dentro do esperado.</div>'}
     ${graficoPh(a.meds)}
   </section>`;
 
   return topo
+    + cartaoTratador()
     + secao('📋 Medições', 'medicoes', db.medicoes, (r) => ({
       p: resumoMedicao(r) || 'Medição',
-      s: comObs(r),
+      s: comObs(r, extrasMedicao(r)),
     }), { botao: '+ Medir' })
-    + secao('🐟 Alimentação dos peixes', 'peixes', db.peixes, (r) => ({
-      p: `${fmtNum(r.kg)} kg`,
-      s: comObs(r, esc(r.tipo)),
-    }));
+    + secao('📜 Histórico do tratador', 'tratador', db.tratador, (r) => {
+      const p = programacoesTratador().find((x) => x.id === r.id);
+      const periodo = p.futura ? `a partir de ${fmtData(p.data)}` : p.ate ? `${fmtData(p.data)} a ${fmtData(somarDias(p.ate, -1))}` : `desde ${fmtData(p.data)}`;
+      return {
+        p: `${p.n}× ao dia · ${fmtNum(p.kgDia, 2)} kg/dia`,
+        s: comObs(r, esc((r.horarios || []).join(', ')), `${fmtNum(r.segundos)} s ligado`, esc(r.tipo)),
+        d: `${periodo}${p.futura ? '' : `<br>${fmtNum(p.kgTotal, 1)} kg`}`,
+      };
+    }, { botao: '+ Mudar' });
+}
+
+function cartaoTratador() {
+  const t = tratadorAtual();
+  const futura = programacoesTratador().find((p) => p.futura);
+  if (!t) {
+    return `<section class="cartao"><h2>⏲️ Tratador automático</h2>
+      <p class="suave">Anote como o tratador está programado (horários e tempo ligado). O app calcula quanta ração foi jogada até a programação mudar.</p>
+      <button data-novo="tratador">Anotar programação</button>
+      ${futura ? `<div class="atencao">Programação marcada para começar em ${fmtData(futura.data)}.</div>` : ''}</section>`;
+  }
+  return `<section class="cartao">
+    <h2>⏲️ Tratador automático<button class="pequeno acao" data-novo="tratador">Mudar</button></h2>
+    <div class="destaque">${fmtNum(t.kgDia, 2)} kg <small>por dia</small></div>
+    <div><b>${t.horarios.join(' · ')}</b></div>
+    <div class="numeros">
+      <div><b>${fmtNum(t.kgVez * 1000, 0)} g</b><span>por vez (${fmtNum(t.segundos)} s × ${fmtNum(t.vazao)} g/s)</span></div>
+      <div><b>${fmtNum(t.kgTotal, 1)} kg</b><span>jogados desde ${fmtData(t.data)}</span></div>
+    </div>
+    ${t.tipo ? `<div class="suave">Ração: ${esc(t.tipo)}</div>` : ''}
+    ${futura ? `<div class="atencao">Nova programação começa em ${fmtData(futura.data)}.</div>` : ''}
+  </section>`;
 }
 
 function telaPiscina() {

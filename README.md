@@ -21,8 +21,10 @@ ração, vacinas, veneno para rato etc.
 
 ### 2. Açude
 - **Medições da água**: data e hora, pH, oxigênio e amônia (feitas juntas, com o aparelho
-  eletrônico).
-- **Alimentação dos peixes**: quantidade, horário.
+  eletrônico); temperatura e transparência opcionais.
+- **Tratador automático**: anota a programação (horários que liga, segundos ligado, gramas
+  por segundo do motor). O app calcula a ração por vez, por dia e o total jogado; cada
+  programação fica no histórico até ser trocada.
 - **Gráfico do pH** (e das outras medições) ao longo do tempo, com faixa ideal destacada.
 - **Alertas**: aviso quando a medição sai da faixa ideal ou quando passa X dias sem medir.
 

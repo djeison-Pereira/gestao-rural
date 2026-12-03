@@ -65,16 +65,26 @@ data_prevista_carregamento − hoje.
 | ph | decimal | |
 | oxigenio | decimal | mg/L |
 | amonia | decimal | mg/L |
+| temperatura | decimal | °C, opcional |
+| transparencia | decimal | cm, opcional |
 | obs | texto | |
 
-As três medições são feitas de uma vez com o aparelho eletrônico; basta preencher pelo menos uma.
+pH, oxigênio e amônia são medidos de uma vez com o aparelho eletrônico; basta preencher pelo
+menos uma medição.
 
-### `alimentacao_peixe`
-| campo | tipo |
-|---|---|
-| data_hora | data/hora |
-| quantidade_kg | decimal |
-| tipo_racao | texto |
+### `tratador` (programação do tratador automático)
+| campo | tipo | observação |
+|---|---|---|
+| data | data | vale a partir desta data até a próxima programação |
+| horarios | lista de "HH:MM" | horários em que o motor liga |
+| segundos | decimal | tempo ligado em cada horário |
+| vazao | decimal | gramas que o motor joga por segundo |
+| tipo | texto | tipo de ração |
+| obs | texto | |
+
+Calculados: kg por vez = segundos × vazão ÷ 1000; kg por dia = kg por vez × nº de horários;
+total jogado = nº de acionamentos no período × kg por vez (no dia de hoje, contam só os
+horários que já passaram).
 
 ### `configuracao_faixas`
 Faixa ideal de cada medição para destacar no gráfico e gerar alerta (editável em ⚙️):
