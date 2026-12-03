@@ -67,7 +67,33 @@ registros.
 | quantidade | inteiro | |
 | descricao | texto | |
 
+### `baias`
+| campo | tipo | observação |
+|---|---|---|
+| numero | inteiro | único |
+| lado | `A` / `B` | lado de cima / de baixo do corredor |
+| ordem | inteiro | posição dentro do lado |
+| largura | decimal | metros, ao longo do corredor |
+| comprimento | decimal | metros, o fundo |
+| porcos | inteiro | última contagem |
+| contagem_em | data/hora | quando contou; mortes registradas depois são descontadas |
+| sexo | lista | Machos, Fêmeas, Misto, — |
+| com_pequenos / com_grandes | inteiro | comedouros tipo funil |
+| obs | texto | |
+
+`ocorrencia_chiqueiro` ganha o campo `baia` (id da baia, opcional).
+
 ## Açude
+
+### `peixes_mortos`
+| campo | tipo |
+|---|---|
+| data | data |
+| quantidade | inteiro |
+| especie | texto |
+| tamanho | lista (Pequeno, Médio, Grande) |
+| causa | texto |
+| obs | texto |
 
 ### `medicao_agua`
 | campo | tipo | observação |

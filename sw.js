@@ -1,7 +1,7 @@
 // Service worker: deixa o app abrir sem internet.
 // Estratégia "stale-while-revalidate": responde com o que está em cache (rápido, funciona
 // offline) e busca a versão nova em segundo plano para a próxima abertura.
-const CACHE = 'sitio-v5';
+const CACHE = 'sitio-v6';
 const ARQUIVOS = [
   './',
   'index.html',

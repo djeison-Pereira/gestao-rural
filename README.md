@@ -22,7 +22,10 @@ ração, vacinas, veneno para rato etc.
   no histórico até a próxima mudança.
 - **Vacinação**: data, vacina, dose, observações.
 - **Veneno para rato**: data, local onde foi posto, produto.
-- **Mortalidade / ocorrências**: data, quantidade, causa provável.
+- **Baias (planta interativa)**: corredor no meio e baias dos dois lados. Cada baia tem
+  número, largura e fundo (ajustáveis arrastando a borda), quantos porcos, sexo e quantos
+  comedouros pequenos e grandes. Mortes registradas na baia são descontadas da contagem.
+- **Mortalidade / ocorrências**: data, quantidade, baia, causa provável.
 - **Histórico de lotes**: lotes anteriores com resumo (duração, animais, ração total).
 
 ### 2. Açude
@@ -31,6 +34,8 @@ ração, vacinas, veneno para rato etc.
 - **Tratador automático**: anota a programação (horários que liga, segundos ligado, gramas
   por segundo do motor). O app calcula a ração por vez, por dia e o total jogado; cada
   programação fica no histórico até ser trocada.
+- **Peixes mortos**: data, quantidade, espécie, tamanho e causa provável, com a medição da
+  água do mesmo dia ao lado.
 - **Gráfico do pH** (e das outras medições) ao longo do tempo, com faixa ideal destacada.
 - **Alertas**: aviso quando a medição sai da faixa ideal ou quando passa X dias sem medir.
 

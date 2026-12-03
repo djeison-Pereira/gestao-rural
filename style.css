@@ -119,6 +119,45 @@ button.pequeno { min-height: 36px; padding: 6px 12px; font-size: .9rem; }
 .grafico .ponto.fora { fill: var(--alerta); }
 .grafico text { font-size: 9px; fill: var(--suave); }
 
+/* ---------- planta das baias ---------- */
+.planta-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; margin: 0 -6px; padding: 4px 6px 8px; }
+.planta { display: inline-flex; flex-direction: column; min-width: 100%; }
+.lado { display: flex; gap: 4px; align-items: flex-end; min-height: 56px; }
+.lado-b { align-items: flex-start; }
+.corredor {
+  display: flex; align-items: center; justify-content: center;
+  height: 34px; margin: 4px 0; border-radius: 6px;
+  font-size: .78rem; letter-spacing: .3em; text-transform: uppercase; color: var(--suave);
+  background: repeating-linear-gradient(90deg, #ebe6da 0 14px, #e2dccd 14px 28px);
+}
+.baia {
+  position: relative; flex: none; overflow: hidden; cursor: pointer;
+  padding: 3px 5px; border: 2px solid #8b6b3d; border-radius: 6px; background: #fff7e8;
+  font-size: 11px; line-height: 1.3; user-select: none; -webkit-user-select: none;
+}
+.baia.ajustando { border-style: dashed; padding-right: 18px; }
+.lado-a .baia.ajustando { padding-top: 17px; }
+.baia.ajustando .baia-medida { right: 19px; }
+.lado-b .baia.ajustando .baia-medida { top: 3px; }
+.baia-num { font-size: 16px; font-weight: 800; color: #5b4220; }
+.baia-morte { color: var(--alerta); font-weight: 700; }
+.baia-medida { position: absolute; right: 4px; bottom: 2px; font-size: 9px; color: var(--suave); }
+.lado-a .baia-medida { bottom: 2px; }
+.lado-b .baia-medida { top: 3px; bottom: auto; }
+.alca { position: absolute; z-index: 2; background: rgba(46, 107, 52, .8); touch-action: none; }
+.alca::after { content: ""; position: absolute; inset: 0; margin: auto; background: #fff; border-radius: 2px; }
+.alca-l { top: 0; bottom: 0; right: 0; width: 16px; cursor: ew-resize; }
+.alca-l::after { width: 3px; height: 22px; }
+.alca-p { left: 0; right: 16px; height: 16px; cursor: ns-resize; }
+.alca-p::after { width: 22px; height: 3px; }
+.lado-a .alca-p { top: 0; }
+.lado-b .alca-p { bottom: 0; }
+.baia-add {
+  flex: none; width: 52px; min-height: 52px; padding: 4px; align-self: stretch;
+  background: transparent; color: var(--verde); border: 2px dashed var(--verde); font-size: .8rem; line-height: 1.2;
+}
+.form-acoes { margin: -4px 0 12px; }
+
 /* ---------- formulário (diálogo) ---------- */
 dialog {
   width: min(560px, 100vw); max-width: 100vw; max-height: 100dvh;

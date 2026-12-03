@@ -17,7 +17,7 @@ const CONFIG_PADRAO = {
   diasSemMedir: 3,   // avisar se passar disso sem medir o açude
 };
 
-const COLECOES = ['lotes', 'racao', 'vacinas', 'ratos', 'ocorrencias', 'regulagem', 'medicoes', 'tratador', 'piscina', 'trabalhos'];
+const COLECOES = ['lotes', 'racao', 'vacinas', 'ratos', 'ocorrencias', 'regulagem', 'baias', 'medicoes', 'tratador', 'peixes_mortos', 'piscina', 'trabalhos'];
 
 function vazio() {
   const d = { config: { ...CONFIG_PADRAO } };
@@ -180,7 +180,46 @@ const FORMS = {
       { k: 'data', l: 'Data', t: 'date', req: 1, def: hoje },
       { k: 'tipo', l: 'Tipo', t: 'select', op: ['Morte', 'Doença', 'Medicação', 'Outro'], def: () => 'Morte' },
       { k: 'quantidade', l: 'Quantidade de animais', t: 'num', int: 1, def: () => 1 },
+      { k: 'baia', l: 'Baia', t: 'select', se: () => db.baias.length > 0,
+        op: () => [{ v: '', l: 'Não sei / nenhuma' }, ...baiasOrdenadas().map((b) => ({ v: b.id, l: `Baia ${b.numero}` }))] },
       { k: 'descricao', l: 'O que aconteceu', t: 'area' },
+    ],
+  },
+  baias: {
+    titulo: 'Baia', campos: [
+      { k: 'numero', l: 'Número da baia', t: 'num', int: 1, req: 1, def: () => proximoNumeroBaia() },
+      { k: 'lado', l: 'Lado do corredor', t: 'select', op: [{ v: 'A', l: 'Lado de cima' }, { v: 'B', l: 'Lado de baixo' }], def: () => 'A' },
+      { k: 'largura', l: 'Largura, ao longo do corredor (m)', t: 'num', req: 1, lembrar: 1, def: () => 3 },
+      { k: 'comprimento', l: 'Fundo (m)', t: 'num', req: 1, lembrar: 1, def: () => 4 },
+      { k: 'porcos', l: 'Quantos porcos tem agora', t: 'num', int: 1,
+        ajuda: 'As mortes registradas nesta baia depois desta contagem são descontadas sozinhas.' },
+      { k: 'sexo', l: 'Sexo', t: 'select', op: ['Machos', 'Fêmeas', 'Misto', '—'], def: () => '—' },
+      { k: 'com_pequenos', l: 'Comedouros pequenos', t: 'num', int: 1, lembrar: 1, def: () => 0 },
+      { k: 'com_grandes', l: 'Comedouros grandes', t: 'num', int: 1, lembrar: 1, def: () => 0 },
+      obs,
+    ],
+    validar: (v, reg) => (db.baias.some((b) => b.numero === v.numero && b.id !== reg?.id) ? `Já existe a baia ${v.numero}.` : '')
+      || (v.largura < 0.5 || v.comprimento < 0.5 ? 'Largura e fundo precisam ser de pelo menos 0,5 m.' : ''),
+    antesSalvar: (v, reg) => {
+      // contou de novo os porcos: as mortes passam a ser descontadas a partir de agora
+      if (!reg || reg.porcos !== v.porcos) v.contagem_em = new Date().toISOString();
+      // trocou de lado: vai para o fim do outro lado
+      if (reg && reg.lado !== v.lado) v.ordem = proximaOrdem(v.lado);
+    },
+    acoes: (b) => [
+      { l: '◀ Mover', fn: () => moverBaia(b, -1) },
+      { l: 'Mover ▶', fn: () => moverBaia(b, +1) },
+      { l: '✝ Morte nesta baia', fn: () => abrirForm('ocorrencias', null, { tipo: 'Morte', quantidade: 1, baia: b.id }) },
+    ],
+  },
+  peixes_mortos: {
+    titulo: 'Peixes mortos', campos: [
+      { k: 'data', l: 'Data', t: 'date', req: 1, def: hoje },
+      { k: 'quantidade', l: 'Quantos', t: 'num', int: 1, req: 1, def: () => 1 },
+      { k: 'especie', l: 'Espécie', t: 'text', lembrar: 1, ph: 'Ex.: tilápia' },
+      { k: 'tamanho', l: 'Tamanho', t: 'select', op: ['—', 'Pequeno', 'Médio', 'Grande'], def: () => '—' },
+      { k: 'causa', l: 'Causa provável', t: 'text', ph: 'Ex.: falta de oxigênio, doença, não sei' },
+      obs,
     ],
   },
   medicoes: {
@@ -247,12 +286,15 @@ function htmlCampo(c, v) {
     const txt = Array.isArray(v) ? v.join(', ') : v;
     return `<label class="campo">${rotulo}<input id="${id}" name="${c.k}" type="text" inputmode="text" autocomplete="off" value="${esc(txt)}"${ph}${req}>${ajuda || '<span class="suave ajuda">Separe por vírgula. Pode escrever 7, 7h, 7:30 ou 7h30.</span>'}</label>`;
   }
-  if (ajuda) return htmlCampo({ ...c, ajuda: '' }, v).replace(/<\/label>$/, `${ajuda}</label>`);
+  if (ajuda && c.t !== 'select') return htmlCampo({ ...c, ajuda: '' }, v).replace(/<\/label>$/, `${ajuda}</label>`);
   switch (c.t) {
     case 'area':
       return `<label class="campo">${rotulo}<textarea id="${id}" name="${c.k}"${ph}${req}>${esc(v)}</textarea></label>`;
-    case 'select':
-      return `<label class="campo">${rotulo}<select id="${id}" name="${c.k}">${c.op.map((o) => `<option${o === v ? ' selected' : ''}>${esc(o)}</option>`).join('')}</select></label>`;
+    case 'select': {
+      // op: lista de textos, ou de {v, l} (valor guardado ≠ texto mostrado), ou função que devolve isso
+      const ops = (typeof c.op === 'function' ? c.op() : c.op).map((o) => (typeof o === 'object' ? o : { v: o, l: o }));
+      return `<label class="campo">${rotulo}<select id="${id}" name="${c.k}">${ops.map((o) => `<option value="${esc(o.v)}"${String(o.v) === String(v ?? '') ? ' selected' : ''}>${esc(o.l)}</option>`).join('')}</select>${ajuda}</label>`;
+    }
     case 'checks': {
       const marcados = Array.isArray(v) ? v : [];
       return `<fieldset class="campo"><legend>${rotulo}</legend><div class="opcoes">${c.op.map((o) =>
@@ -304,13 +346,18 @@ function lerHorarios(txt) {
 function abrirForm(col, reg, pre = {}) {
   const f = FORMS[col];
   const editando = !!reg;
-  const campos = f.campos.filter((c) => editando || !c.edicao || c.k in pre);
+  const campos = f.campos.filter((c) => (editando || !c.edicao || c.k in pre) && !(c.se && !c.se()));
+  // valores pré-preenchidos que não são campos (ex.: lado e ordem de uma baia nova)
+  const extrasPre = Object.fromEntries(Object.entries(pre).filter(([k]) => !k.startsWith('_') && !campos.some((c) => c.k === k)));
+  // botões extras ao editar (ex.: mover baia, registrar morte nesta baia)
+  const acoes = editando && f.acoes ? f.acoes(reg) : [];
   const dlg = document.getElementById('dlg');
 
   dlg.innerHTML = `
     <form novalidate>
       <h2>${editando ? 'Editar' : 'Anotar'}: ${esc(pre._titulo || f.titulo)}</h2>
       ${campos.map((c) => htmlCampo(c, editando ? (reg[c.k] ?? (c.t === 'checks' ? [] : '')) : (c.k in pre ? pre[c.k] : valorPadrao(col, c)))).join('')}
+      ${acoes.length ? `<div class="linha-botoes form-acoes">${acoes.map((a, i) => `<button type="button" class="sec pequeno" data-acao="${i}">${a.l}</button>`).join('')}</div>` : ''}
       <div class="form-botoes">
         <button type="button" class="sec" data-f="cancelar">Cancelar</button>
         <button type="submit">Salvar</button>
@@ -321,6 +368,12 @@ function abrirForm(col, reg, pre = {}) {
   const form = dlg.querySelector('form');
 
   form.addEventListener('click', (e) => {
+    const iAcao = e.target.closest('[data-acao]')?.dataset.acao;
+    if (iAcao !== undefined) {
+      dlg.close();
+      acoes[Number(iAcao)].fn(reg);
+      return;
+    }
     const a = e.target.closest('[data-f]')?.dataset.f;
     if (a === 'cancelar') dlg.close();
     if (a === 'excluir' && confirm('Excluir este registro? Não tem como desfazer.')) {
@@ -371,12 +424,14 @@ function abrirForm(col, reg, pre = {}) {
       }
       v[c.k] = val;
     }
-    if (!problema && f.validar) problema = f.validar(v);
+    if (!problema && f.validar) problema = f.validar(v, reg);
     if (problema) {
       avisar(problema);
       form.querySelector('.erro')?.focus();
       return;
     }
+    Object.assign(v, extrasPre);
+    if (f.antesSalvar) f.antesSalvar(v, reg);
     if (editando) {
       atualizar(col, reg.id, v);
     } else {
@@ -421,6 +476,120 @@ function resumoLote(l) {
     ultimaVacina: ordenar(doLote('vacinas'))[0],
   };
 }
+
+/* ---------- baias ----------
+   Planta: corredor no meio, lado A (em cima) e lado B (embaixo). Cada baia tem número,
+   largura (ao longo do corredor) e fundo, em metros; "ordem" diz a posição dentro do lado. */
+
+const ESCALA = 26; // pixels por metro na planta
+let modoTamanho = false;
+
+const baiasOrdenadas = () => [...db.baias].sort((a, b) => (Number(a.numero) || 0) - (Number(b.numero) || 0));
+const baiasDoLado = (lado) => db.baias.filter((b) => b.lado === lado).sort((a, b) => (a.ordem ?? 0) - (b.ordem ?? 0));
+const proximoNumeroBaia = () => db.baias.reduce((m, b) => Math.max(m, Number(b.numero) || 0), 0) + 1;
+const proximaOrdem = (lado) => baiasDoLado(lado).reduce((m, b) => Math.max(m, b.ordem ?? 0), -1) + 1;
+const nomeBaia = (id) => { const b = db.baias.find((x) => x.id === id); return b ? `Baia ${b.numero}` : ''; };
+
+function moverBaia(b, dir) {
+  const lado = baiasDoLado(b.lado);
+  const i = lado.findIndex((x) => x.id === b.id);
+  const viz = lado[i + dir];
+  if (!viz) { avisar(dir < 0 ? 'Já é a primeira do lado.' : 'Já é a última do lado.'); return; }
+  // garante ordens distintas antes de trocar
+  lado.forEach((x, k) => { x.ordem = k; });
+  [lado[i].ordem, viz.ordem] = [viz.ordem, lado[i].ordem];
+  salvar();
+  render();
+}
+
+const mortesDaBaia = (b, desde) => soma(db.ocorrencias.filter((o) => o.tipo === 'Morte' && o.baia === b.id && (!desde || (o.criado_em || '') > desde)), 'quantidade');
+
+/** Porcos na baia agora: a última contagem menos as mortes registradas depois dela. */
+function porcosNaBaia(b) {
+  if (!tem(b.porcos)) return null;
+  return Number(b.porcos) - mortesDaBaia(b, b.contagem_em);
+}
+
+function htmlBaia(b) {
+  const vivos = porcosNaBaia(b);
+  const loteId = loteAtivo()?.id;
+  const mortesLote = soma(db.ocorrencias.filter((o) => o.tipo === 'Morte' && o.baia === b.id && o.lote_id === loteId), 'quantidade');
+  const sexo = { Machos: '♂', Fêmeas: '♀', Misto: '♂♀' }[b.sexo] || '';
+  const com = juntar(Number(b.com_pequenos) ? `${b.com_pequenos} peq.` : '', Number(b.com_grandes) ? `${b.com_grandes} gr.` : '');
+  return `<div class="baia${modoTamanho ? ' ajustando' : ''}" data-editar="baias:${b.id}" data-baia="${b.id}"
+      style="width:${b.largura * ESCALA}px;height:${b.comprimento * ESCALA}px" title="Baia ${b.numero}">
+    <div class="baia-num">${esc(b.numero)}</div>
+    ${vivos !== null ? `<div>🐷 ${fmtNum(vivos, 0)} ${sexo}</div>` : sexo ? `<div>${sexo}</div>` : ''}
+    ${com ? `<div>🥣 ${com}</div>` : ''}
+    ${mortesLote ? `<div class="baia-morte">✝ ${fmtNum(mortesLote, 0)}</div>` : ''}
+    <div class="baia-medida">${fmtNum(b.largura)}×${fmtNum(b.comprimento)} m</div>
+    ${modoTamanho ? '<div class="alca alca-l" data-alca="l" aria-label="Arraste para mudar a largura"></div><div class="alca alca-p" data-alca="p" aria-label="Arraste para mudar o fundo"></div>' : ''}
+  </div>`;
+}
+
+function cartaoBaias() {
+  const lado = (l) => `<div class="lado lado-${l.toLowerCase()}">${baiasDoLado(l).map(htmlBaia).join('')}
+    <button class="baia-add" data-nova-baia="${l}" aria-label="Adicionar baia no lado de ${l === 'A' ? 'cima' : 'baixo'}">+<br>Baia</button></div>`;
+  const comPorcos = db.baias.map(porcosNaBaia).filter((n) => n !== null);
+  const total = comPorcos.reduce((t, n) => t + n, 0);
+  const pequenos = soma(db.baias, 'com_pequenos');
+  const grandes = soma(db.baias, 'com_grandes');
+  return `<section class="cartao">
+    <h2>🏠 Baias${db.baias.length ? `<button class="pequeno ${modoTamanho ? '' : 'sec '}acao" data-modo-tamanho>${modoTamanho ? '✔ Pronto' : '📐 Ajustar tamanhos'}</button>` : ''}</h2>
+    <div class="planta-scroll"><div class="planta">
+      ${lado('A')}
+      <div class="corredor">corredor</div>
+      ${lado('B')}
+    </div></div>
+    ${db.baias.length ? `<div class="numeros">
+      <div><b>${fmtNum(total, 0)}</b><span>porcos nas baias${comPorcos.length < db.baias.length ? ' (falta contar alguma)' : ''}</span></div>
+      <div><b>${plural(db.baias.length, 'baia', 'baias')}</b><span>comedouros: ${fmtNum(pequenos, 0)} pequenos, ${fmtNum(grandes, 0)} grandes</span></div>
+    </div>` : ''}
+    <p class="suave">${modoTamanho
+      ? 'Arraste a faixa verde da direita para mudar a largura, e a de fora para mudar o fundo. Os tamanhos andam de 0,5 em 0,5 m.'
+      : db.baias.length ? 'Toque numa baia para mudar os porcos, comedouros, número ou posição.' : 'Toque em "+ Baia" de cada lado do corredor para montar o chiqueiro.'}</p>
+  </section>`;
+}
+
+// arrastar as alças para redimensionar
+let arraste = null;
+let ignorarClique = false;
+document.addEventListener('pointerdown', (e) => {
+  const alca = e.target.closest('.alca');
+  if (!alca) return;
+  e.preventDefault();
+  const el = alca.closest('.baia');
+  const b = db.baias.find((x) => x.id === el.dataset.baia);
+  arraste = { el, b, tipo: alca.dataset.alca, x: e.clientX, y: e.clientY, largura: b.largura, comprimento: b.comprimento };
+  alca.setPointerCapture(e.pointerId);
+});
+document.addEventListener('pointermove', (e) => {
+  if (!arraste) return;
+  const a = arraste;
+  const passo = (m) => Math.max(0.5, Math.round(m * 2) / 2);
+  if (a.tipo === 'l') {
+    a.novaLargura = passo(a.largura + (e.clientX - a.x) / ESCALA);
+    a.el.style.width = `${a.novaLargura * ESCALA}px`;
+  } else {
+    const dy = (e.clientY - a.y) / ESCALA;
+    a.novoComprimento = passo(a.comprimento + (a.b.lado === 'A' ? -dy : dy));
+    a.el.style.height = `${a.novoComprimento * ESCALA}px`;
+  }
+  a.el.querySelector('.baia-medida').textContent = `${fmtNum(a.novaLargura ?? a.largura)}×${fmtNum(a.novoComprimento ?? a.comprimento)} m`;
+});
+function fimArraste() {
+  if (!arraste) return;
+  const a = arraste;
+  arraste = null;
+  ignorarClique = true;
+  setTimeout(() => { ignorarClique = false; }, 50);
+  if (a.novaLargura !== undefined || a.novoComprimento !== undefined) {
+    atualizar('baias', a.b.id, { largura: a.novaLargura ?? a.largura, comprimento: a.novoComprimento ?? a.comprimento });
+  }
+  render();
+}
+document.addEventListener('pointerup', fimArraste);
+document.addEventListener('pointercancel', fimArraste);
 
 /** Regulagem em vigor hoje (a mais recente com data até hoje). */
 const regulagemAtual = () => ordenar(db.regulagem.filter((r) => r.data <= hoje()))[0];
@@ -668,6 +837,7 @@ function telaChiqueiro() {
   const encerrados = db.lotes.filter((x) => x.data_carregamento);
 
   return topo
+    + cartaoBaias()
     + secao(`🌽 Ração recebida${rotuloLote}`, 'racao', doLote('racao'), (r) => ({
       p: `${fmtNum(r.kg)} kg <span class="suave">· ${esc(r.tipo)}</span>`,
       s: r.obs ? esc(r.obs) : '',
@@ -693,7 +863,7 @@ function telaChiqueiro() {
       s: comObs(r, esc(r.produto)),
     }))
     + secao(`⚠️ Ocorrências${rotuloLote}`, 'ocorrencias', doLote('ocorrencias'), (r) => ({
-      p: `${esc(r.tipo)}${r.quantidade ? ` · ${fmtNum(r.quantidade, 0)}` : ''}`,
+      p: `${esc(r.tipo)}${r.quantidade ? ` · ${fmtNum(r.quantidade, 0)}` : ''}${r.baia ? ` <span class="suave">· ${esc(nomeBaia(r.baia))}</span>` : ''}`,
       s: esc(r.descricao),
     }))
     + (l ? `<div class="linha-botoes" style="margin-bottom:12px"><button class="sec" data-novo="lotes">+ Cadastrar outro lote</button></div>` : '')
@@ -735,7 +905,25 @@ function telaAcude() {
         s: comObs(r, esc((r.horarios || []).join(', ')), `${fmtNum(r.segundos)} s ligado`, esc(r.tipo)),
         d: `${periodo}${p.futura ? '' : `<br>${fmtNum(p.kgTotal, 1)} kg`}`,
       };
-    }, { botao: '+ Mudar' });
+    }, { botao: '+ Mudar' })
+    + secao('✝ Peixes mortos', 'peixes_mortos', db.peixes_mortos, (r) => {
+      // medição da água do mesmo dia, para ajudar a entender a causa
+      const med = ordenar(db.medicoes).find((m) => m.data_hora.slice(0, 10) === r.data);
+      return {
+        p: `${plural(Number(r.quantidade) || 0, 'peixe', 'peixes')}${r.especie ? ` · ${esc(r.especie)}` : ''}${r.tamanho && r.tamanho !== '—' ? ` (${esc(r.tamanho.toLowerCase())})` : ''}`,
+        s: juntar(r.causa ? esc(r.causa) : '', r.obs ? esc(r.obs) : '', med ? `água no dia: ${resumoMedicao(med)}` : ''),
+      };
+    }, { topo: totaisPeixesMortos() });
+}
+
+function totaisPeixesMortos() {
+  if (!db.peixes_mortos.length) return '';
+  const mes = hoje().slice(0, 7);
+  const doMes = db.peixes_mortos.filter((r) => r.data.startsWith(mes));
+  return `<div class="numeros">
+    <div><b>${fmtNum(soma(doMes, 'quantidade'), 0)}</b><span>este mês</span></div>
+    <div><b>${fmtNum(soma(db.peixes_mortos, 'quantidade'), 0)}</b><span>no total</span></div>
+  </div>`;
 }
 
 function cartaoTratador() {
@@ -874,13 +1062,14 @@ function baixarCsv(col) {
   if (FORMS[col].lote) extras.unshift('lote');
   const cab = [...FORMS[col].campos.map((c) => c.l), ...extras];
   const nomeLote = (id) => db.lotes.find((l) => l.id === id)?.nome || '';
+  const valor = (r, k) => (k === 'baia' ? nomeBaia(r[k]) : r[k]);
   const cel = (v) => {
     if (Array.isArray(v)) v = v.join(', ');
     if (typeof v === 'number') v = String(v).replace('.', ',');
     const s = String(v ?? '');
     return /[";\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   };
-  const linhas = regs.map((r) => [...campos.map((k) => r[k]), ...extras.map((k) => (k === 'lote' ? nomeLote(r.lote_id) : r[k]))].map(cel).join(';'));
+  const linhas = regs.map((r) => [...campos.map((k) => valor(r, k)), ...extras.map((k) => (k === 'lote' ? nomeLote(r.lote_id) : r[k]))].map(cel).join(';'));
   // BOM + ";" para o Excel em português abrir certinho
   baixar(`sitio-${col}-${hoje()}.csv`, '﻿' + [cab.map(cel).join(';'), ...linhas].join('\r\n'), 'text/csv');
 }
@@ -930,9 +1119,20 @@ function render() {
 }
 
 document.addEventListener('click', (e) => {
-  const el = e.target.closest('[data-novo],[data-editar],[data-expandir],[data-encerrar],[data-backup],[data-restaurar],[data-csv],[data-salvar-config]');
+  if (ignorarClique || e.target.closest('.alca')) return; // terminou de arrastar uma alça
+  const el = e.target.closest('[data-novo],[data-editar],[data-expandir],[data-encerrar],[data-backup],[data-restaurar],[data-csv],[data-salvar-config],[data-nova-baia],[data-modo-tamanho]');
   if (!el) return;
   const d = el.dataset;
+
+  if (d.novaBaia) {
+    abrirForm('baias', null, { lado: d.novaBaia, ordem: proximaOrdem(d.novaBaia) });
+    return;
+  }
+  if ('modoTamanho' in d) {
+    modoTamanho = !modoTamanho;
+    render();
+    return;
+  }
 
   if (d.novo) {
     e.preventDefault();
