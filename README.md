@@ -2,6 +2,8 @@
 
 Aplicativo de celular para anotar e acompanhar o dia a dia do sítio.
 
+**Abrir / instalar:** https://djeison-pereira.github.io/sitio-app/
+
 A ideia surgiu para ajudar a anotar sempre o pH da água do açude e as outras medições, e
 também acompanhar o lote do chiqueiro: quantos dias tem, quanto falta para carregar,
 ração, vacinas, veneno para rato etc.
@@ -73,8 +75,9 @@ python -m http.server 5173
 Depois abrir http://localhost:5173.
 
 ### Instalar no celular
-Com o app publicado (GitHub Pages), abrir o endereço no Chrome do celular → menu ⋮ →
-**Adicionar à tela inicial / Instalar app**.
+Abrir https://djeison-pereira.github.io/sitio-app/ no Chrome do celular → menu ⋮ →
+**Instalar app / Adicionar à tela inicial**. No iPhone: Safari → Compartilhar →
+**Adicionar à Tela de Início**. Cada `git push` na `main` publica a versão nova.
 
 ### Onde ficam os dados
 No próprio celular (armazenamento do navegador). **Não** vão para o GitHub. Para não perder,
