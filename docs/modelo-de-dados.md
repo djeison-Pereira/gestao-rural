@@ -21,14 +21,24 @@ Todos os registros têm `id`, `criado_em`, `atualizado_em` e `criado_por` (quem 
 Calculados: **dias de lote** = hoje − data_entrada; **dias para carregar** =
 data_prevista_carregamento − hoje.
 
-### `racao`
+### `racao` (ração recebida / colocada nos funis)
 | campo | tipo | observação |
 |---|---|---|
 | lote_id | ref | |
-| data_hora | data/hora | |
-| quantidade_kg | decimal | |
+| data | data | |
+| kg | decimal | |
 | tipo | texto | ex.: crescimento, terminação |
-| tipo_registro | enum | `fornecida` (trato) ou `recebida` (entrega) |
+
+O comedouro é tipo funil (à vontade): não há trato por horário. Ração do lote = soma destes
+registros.
+
+### `regulagem` (regulador do comedouro)
+| campo | tipo | observação |
+|---|---|---|
+| data | data | vale até a próxima regulagem |
+| posicao | texto | como ficou, do jeito que se fala (ex.: "furo 3") |
+| motivo | texto | |
+| obs | texto | |
 
 ### `vacinacao`
 | campo | tipo |

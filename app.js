@@ -17,7 +17,7 @@ const CONFIG_PADRAO = {
   diasSemMedir: 3,   // avisar se passar disso sem medir o açude
 };
 
-const COLECOES = ['lotes', 'racao', 'vacinas', 'ratos', 'ocorrencias', 'medicoes', 'tratador', 'piscina', 'trabalhos'];
+const COLECOES = ['lotes', 'racao', 'vacinas', 'ratos', 'ocorrencias', 'regulagem', 'medicoes', 'tratador', 'piscina', 'trabalhos'];
 
 function vazio() {
   const d = { config: { ...CONFIG_PADRAO } };
@@ -123,8 +123,6 @@ const soma = (lista, k) => lista.reduce((t, r) => t + (Number(r[k]) || 0), 0);
 
 const AREAS = ['Chiqueiro', 'Açude', 'Piscina', 'Cerca', 'Roça', 'Manutenção', 'Outro'];
 const SERVICOS_PISCINA = ['Aspirar', 'Escovar', 'Peneirar', 'Cloro', 'Ajuste de pH', 'Algicida', 'Clarificante', 'Retrolavagem do filtro', 'Limpar pré-filtro', 'Completar água'];
-const TRATO = 'Trato (fornecida)';
-const ENTREGA = 'Entrega (recebida)';
 
 // t: text | num | date | datetime | select | area | checks
 // req: obrigatório · def: valor padrão · lembrar: usa o último valor digitado · edicao: só aparece ao editar
@@ -143,11 +141,19 @@ const FORMS = {
     ],
   },
   racao: {
-    titulo: 'Ração', lote: 1, campos: [
-      { k: 'data_hora', l: 'Data e hora', t: 'datetime', req: 1, def: agora },
-      { k: 'tipo_registro', l: 'O que foi', t: 'select', op: [TRATO, ENTREGA], def: () => TRATO },
+    titulo: 'Ração recebida', lote: 1, campos: [
+      { k: 'data', l: 'Data', t: 'date', req: 1, def: hoje },
       { k: 'kg', l: 'Quantidade (kg)', t: 'num', req: 1 },
       { k: 'tipo', l: 'Tipo de ração', t: 'text', ph: 'Ex.: crescimento, terminação', lembrar: 1 },
+      obs,
+    ],
+  },
+  regulagem: {
+    titulo: 'Regulagem do comedouro', campos: [
+      { k: 'data', l: 'Data em que mudou', t: 'date', req: 1, def: hoje },
+      { k: 'posicao', l: 'Como ficou o regulador', t: 'text', req: 1, ph: 'Ex.: furo 3, meia abertura',
+        ajuda: 'Do jeito que vocês falam. O importante é dar para comparar com as próximas mudanças.' },
+      { k: 'motivo', l: 'Por que mudou', t: 'text', ph: 'Ex.: sobrando ração no cocho' },
       obs,
     ],
   },
@@ -397,8 +403,8 @@ function resumoLote(l) {
   const previsao = somarDias(l.data_entrada, Number(l.dias_previstos) || 0);
   const doLote = (col) => db[col].filter((r) => r.lote_id === l.id);
   const mortes = soma(doLote('ocorrencias').filter((o) => o.tipo === 'Morte'), 'quantidade');
-  const tratos = doLote('racao').filter((r) => r.tipo_registro !== ENTREGA);
-  const racaoKg = soma(tratos, 'kg');
+  const racao = doLote('racao');
+  const racaoKg = soma(racao, 'kg');
   const vivos = (Number(l.quantidade) || 0) - mortes;
   return {
     dias: difDias(l.data_entrada, fim),
@@ -408,9 +414,25 @@ function resumoLote(l) {
     vivos,
     racaoKg,
     racaoPorAnimal: vivos > 0 ? racaoKg / vivos : 0,
-    ultimoTrato: ordenar(tratos)[0],
+    ultimaRacao: ordenar(racao)[0],
     ultimaVacina: ordenar(doLote('vacinas'))[0],
   };
+}
+
+/** Regulagem em vigor hoje (a mais recente com data até hoje). */
+const regulagemAtual = () => ordenar(db.regulagem.filter((r) => r.data <= hoje()))[0];
+
+/** Até quando cada regulagem valeu: a data da próxima (null = ainda vale). */
+function fimRegulagem(r) {
+  const prox = [...db.regulagem]
+    .filter((x) => x.id !== r.id && (x.data > r.data || (x.data === r.data && (x.criado_em || '') > (r.criado_em || ''))))
+    .sort((a, b) => a.data.localeCompare(b.data))[0];
+  return prox ? prox.data : null;
+}
+
+function textoRegulagem() {
+  const g = regulagemAtual();
+  return g ? `Regulador: <b>${esc(g.posicao)}</b> desde ${fmtData(g.data)} (${haQuanto(g.data)})` : '';
 }
 
 function textoFaltam(r) {
@@ -557,7 +579,8 @@ function telaInicio() {
     const r = resumoLote(l);
     chiq = `<div class="destaque">${plural(r.dias, 'dia', 'dias')} <small>de lote</small></div>
       <div>${textoFaltam(r)} <span class="suave">(${fmtData(r.previsao)})</span></div>
-      <div class="suave">${esc(l.nome)} · ${plural(r.vivos, 'animal', 'animais')}${r.ultimoTrato ? ` · último trato ${haQuanto(r.ultimoTrato.data_hora)} às ${r.ultimoTrato.data_hora.slice(11, 16)}` : ''}</div>`;
+      <div class="suave">${esc(l.nome)} · ${plural(r.vivos, 'animal', 'animais')}</div>
+      ${regulagemAtual() ? `<div class="suave">${textoRegulagem()}</div>` : ''}`;
   } else {
     chiq = '<div class="suave">Nenhum lote ativo. Toque para cadastrar.</div>';
   }
@@ -585,7 +608,7 @@ function telaInicio() {
   return `
     <div class="rapidos">
       <button data-novo="medicoes">💧 Medir água</button>
-      <button data-novo="racao">🌽 Trato de ração</button>
+      <button data-novo="racao">🌽 Ração recebida</button>
       <button data-novo="trabalhos">📝 Trabalho do dia</button>
       <button data-novo="piscina">🧽 Limpeza piscina</button>
     </div>
@@ -611,6 +634,7 @@ function telaChiqueiro() {
         <div><b>${fmtNum(r.vivos, 0)}</b><span>animais (entraram ${fmtNum(l.quantidade, 0)}${r.mortes ? `, ${fmtNum(r.mortes, 0)} morte${r.mortes > 1 ? 's' : ''}` : ''})</span></div>
         <div><b>${fmtNum(r.racaoKg, 0)} kg</b><span>ração no lote${r.vivos > 0 ? ` (${fmtNum(r.racaoPorAnimal, 1)} kg/animal)` : ''}</span></div>
       </div>
+      ${regulagemAtual() ? `<div>${textoRegulagem()}</div>` : ''}
       ${r.ultimaVacina ? `<div class="suave">Última vacina: ${esc(r.ultimaVacina.vacina)} em ${fmtData(r.ultimaVacina.data)}</div>` : ''}
       ${lotesAtivos().length > 1 ? `<div class="atencao">Há ${lotesAtivos().length} lotes sem data de carregamento. Os registros novos vão para o mais recente.</div>` : ''}
       <div class="linha-botoes"><button class="sec" data-encerrar="${l.id}">Carregou (encerrar lote)</button></div>
@@ -627,10 +651,22 @@ function telaChiqueiro() {
   const encerrados = db.lotes.filter((x) => x.data_carregamento);
 
   return topo
-    + secao(`🌽 Ração${rotuloLote}`, 'racao', doLote('racao'), (r) => ({
-      p: `${fmtNum(r.kg)} kg${r.tipo_registro === ENTREGA ? ' <span class="suave">(entrega recebida)</span>' : ''}`,
+    + secao(`🌽 Ração recebida${rotuloLote}`, 'racao', doLote('racao'), (r) => ({
+      p: `${fmtNum(r.kg)} kg`,
       s: comObs(r, esc(r.tipo)),
     }))
+    + secao('🎚️ Regulagem do comedouro', 'regulagem', db.regulagem, (r) => {
+      const prox = fimRegulagem(r);
+      const fim = prox && prox <= hoje() ? prox : null; // mudança agendada para o futuro não encerra a atual
+      const futura = r.data > hoje();
+      return {
+        p: esc(r.posicao),
+        s: comObs(r, esc(r.motivo)),
+        d: futura ? `a partir de ${fmtData(r.data)}`
+          : fim ? `${fmtData(r.data)} a ${fmtData(somarDias(fim, -1))}<br>${plural(difDias(r.data, fim), 'dia', 'dias')}`
+          : `desde ${fmtData(r.data)}<br><b>em uso</b>`,
+      };
+    }, { botao: '+ Mudar' })
     + secao(`💉 Vacinação${rotuloLote}`, 'vacinas', doLote('vacinas'), (r) => ({
       p: esc(r.vacina),
       s: comObs(r, esc(r.dose), r.animais ? plural(r.animais, 'animal', 'animais') : ''),
