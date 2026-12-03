@@ -12,6 +12,8 @@ const CONFIG_PADRAO = {
   diasLote: 115,     // duração padrão do lote até carregar
   phMin: 6.5,        // faixa ideal do pH do açude
   phMax: 8.5,
+  o2Min: 4,          // oxigênio mínimo (mg/L)
+  amoniaMax: 1,      // amônia máxima (mg/L)
   diasSemMedir: 3,   // avisar se passar disso sem medir o açude
 };
 
@@ -178,13 +180,11 @@ const FORMS = {
     titulo: 'Medição da água', campos: [
       { k: 'data_hora', l: 'Data e hora', t: 'datetime', req: 1, def: agora },
       { k: 'ph', l: 'pH', t: 'num', casas: 2 },
-      { k: 'temperatura', l: 'Temperatura (°C)', t: 'num' },
-      { k: 'oxigenio', l: 'Oxigênio dissolvido (mg/L)', t: 'num', casas: 2 },
+      { k: 'oxigenio', l: 'Oxigênio (mg/L)', t: 'num', casas: 2 },
       { k: 'amonia', l: 'Amônia (mg/L)', t: 'num', casas: 2 },
-      { k: 'transparencia', l: 'Transparência (cm)', t: 'num' },
       obs,
     ],
-    validar: (v) => (['ph', 'temperatura', 'oxigenio', 'amonia', 'transparencia'].some((k) => v[k] !== '') ? '' : 'Preencha pelo menos uma medição.'),
+    validar: (v) => (['ph', 'oxigenio', 'amonia'].some((k) => v[k] !== '') ? '' : 'Preencha pelo menos uma medição.'),
   },
   peixes: {
     titulo: 'Alimentação dos peixes', campos: [
@@ -383,11 +383,22 @@ function textoFaltam(r) {
    Regras do açude
    ===================================================================== */
 
+const tem = (v) => v !== '' && v !== undefined && v !== null;
+
+/** "pH 7,2 · O₂ 5,1 · amônia 0,3" com o que foi medido. */
+const resumoMedicao = (m) => juntar(
+  tem(m.ph) ? `pH ${fmtNum(m.ph, 2)}` : '',
+  tem(m.oxigenio) ? `O₂ ${fmtNum(m.oxigenio, 2)}` : '',
+  tem(m.amonia) ? `amônia ${fmtNum(m.amonia, 2)}` : '',
+);
+
 function estadoAcude() {
   const meds = ordenar(db.medicoes);
   const ult = meds[0];
-  const ultPh = meds.find((m) => m.ph !== '' && m.ph !== undefined);
-  const { phMin, phMax, diasSemMedir } = db.config;
+  const ultPh = meds.find((m) => tem(m.ph));
+  const ultO2 = meds.find((m) => tem(m.oxigenio));
+  const ultAmonia = meds.find((m) => tem(m.amonia));
+  const { phMin, phMax, o2Min, amoniaMax, diasSemMedir } = db.config;
   const alertas = [];
   if (!ult) {
     alertas.push(['atencao', 'Nenhuma medição anotada ainda.']);
@@ -397,6 +408,12 @@ function estadoAcude() {
   }
   if (ultPh && (ultPh.ph < phMin || ultPh.ph > phMax)) {
     alertas.push(['alerta', `pH ${fmtNum(ultPh.ph, 2)} fora da faixa (${fmtNum(phMin, 2)} a ${fmtNum(phMax, 2)}).`]);
+  }
+  if (ultO2 && ultO2.oxigenio < o2Min) {
+    alertas.push(['alerta', `Oxigênio baixo: ${fmtNum(ultO2.oxigenio, 2)} mg/L (mínimo ${fmtNum(o2Min, 2)}).`]);
+  }
+  if (ultAmonia && ultAmonia.amonia > amoniaMax) {
+    alertas.push(['alerta', `Amônia alta: ${fmtNum(ultAmonia.amonia, 2)} mg/L (máximo ${fmtNum(amoniaMax, 2)}).`]);
   }
   return { ult, ultPh, alertas, meds };
 }
@@ -479,6 +496,7 @@ function telaInicio() {
   const acude = (a.ultPh
     ? `<div class="destaque">pH ${fmtNum(a.ultPh.ph, 2)} <small>${haQuanto(a.ultPh.data_hora)}</small></div>`
     : '<div class="suave">Nenhum pH anotado ainda.</div>')
+    + (a.ult && (tem(a.ult.oxigenio) || tem(a.ult.amonia)) ? `<div class="suave">${juntar(tem(a.ult.oxigenio) ? `O₂ ${fmtNum(a.ult.oxigenio, 2)} mg/L` : '', tem(a.ult.amonia) ? `amônia ${fmtNum(a.ult.amonia, 2)} mg/L` : '')}</div>` : '')
     + a.alertas.map(([cls, t]) => `<div class="${cls}">${t}</div>`).join('');
 
   const p = ultimo('piscina');
@@ -493,7 +511,7 @@ function telaInicio() {
 
   return `
     <div class="rapidos">
-      <button data-novo="medicoes">💧 Anotar pH</button>
+      <button data-novo="medicoes">💧 Medir água</button>
       <button data-novo="racao">🌽 Trato de ração</button>
       <button data-novo="trabalhos">📝 Trabalho do dia</button>
       <button data-novo="piscina">🧽 Limpeza piscina</button>
@@ -569,21 +587,18 @@ function telaAcude() {
   const topo = `<section class="cartao">
     <h2>💧 Água do açude<button class="pequeno acao" data-novo="medicoes">+ Medir</button></h2>
     ${a.ultPh ? `<div class="destaque">pH ${fmtNum(a.ultPh.ph, 2)} <small>${haQuanto(a.ultPh.data_hora)}</small></div>` : ''}
-    ${u ? `<div class="suave">Última medição ${fmtData(u.data_hora)}${u.temperatura !== '' && u.temperatura !== undefined ? ` · ${fmtNum(u.temperatura)} °C` : ''}${u.oxigenio !== '' && u.oxigenio !== undefined ? ` · O₂ ${fmtNum(u.oxigenio, 2)} mg/L` : ''}</div>` : ''}
+    ${u ? `<div class="numeros">
+      <div><b>${tem(u.oxigenio) ? fmtNum(u.oxigenio, 2) : '–'}</b><span>oxigênio (mg/L)</span></div>
+      <div><b>${tem(u.amonia) ? fmtNum(u.amonia, 2) : '–'}</b><span>amônia (mg/L)</span></div>
+    </div><div class="suave">Última medição ${fmtData(u.data_hora)}</div>` : ''}
     ${a.alertas.map(([cls, t]) => `<div class="${cls}">${t}</div>`).join('') || '<div class="ok">Tudo dentro do esperado.</div>'}
     ${graficoPh(a.meds)}
   </section>`;
 
   return topo
     + secao('📋 Medições', 'medicoes', db.medicoes, (r) => ({
-      p: juntar(
-        r.ph !== '' && r.ph !== undefined ? `pH ${fmtNum(r.ph, 2)}` : '',
-        r.temperatura !== '' && r.temperatura !== undefined ? `${fmtNum(r.temperatura)} °C` : '',
-      ) || 'Medição',
-      s: comObs(r,
-        r.oxigenio !== '' && r.oxigenio !== undefined ? `O₂ ${fmtNum(r.oxigenio, 2)}` : '',
-        r.amonia !== '' && r.amonia !== undefined ? `amônia ${fmtNum(r.amonia, 2)}` : '',
-        r.transparencia !== '' && r.transparencia !== undefined ? `transp. ${fmtNum(r.transparencia)} cm` : ''),
+      p: resumoMedicao(r) || 'Medição',
+      s: comObs(r),
     }), { botao: '+ Medir' })
     + secao('🐟 Alimentação dos peixes', 'peixes', db.peixes, (r) => ({
       p: `${fmtNum(r.kg)} kg`,
@@ -641,6 +656,8 @@ function telaMais() {
       <label class="campo">Dias previstos de lote (padrão)<input id="cfg-diasLote" inputmode="numeric" value="${c.diasLote}"></label>
       <label class="campo">pH ideal mínimo<input id="cfg-phMin" inputmode="decimal" value="${String(c.phMin).replace('.', ',')}"></label>
       <label class="campo">pH ideal máximo<input id="cfg-phMax" inputmode="decimal" value="${String(c.phMax).replace('.', ',')}"></label>
+      <label class="campo">Oxigênio mínimo (mg/L)<input id="cfg-o2Min" inputmode="decimal" value="${String(c.o2Min).replace('.', ',')}"></label>
+      <label class="campo">Amônia máxima (mg/L)<input id="cfg-amoniaMax" inputmode="decimal" value="${String(c.amoniaMax).replace('.', ',')}"></label>
       <label class="campo">Avisar se ficar mais de quantos dias sem medir o açude<input id="cfg-diasSemMedir" inputmode="numeric" value="${c.diasSemMedir}"></label>
       <button data-salvar-config>Salvar ajustes</button>
     </section>
@@ -721,9 +738,11 @@ function salvarConfig() {
     diasLote: n('cfg-diasLote'),
     phMin: n('cfg-phMin'),
     phMax: n('cfg-phMax'),
+    o2Min: n('cfg-o2Min'),
+    amoniaMax: n('cfg-amoniaMax'),
     diasSemMedir: n('cfg-diasSemMedir'),
   };
-  if ([novo.diasLote, novo.phMin, novo.phMax, novo.diasSemMedir].some((v) => v === '' || Number.isNaN(v))) {
+  if (Object.entries(novo).filter(([k]) => k !== 'nome').map(([, v]) => v).some((v) => v === '' || Number.isNaN(v))) {
     avisar('Confira os números dos ajustes.');
     return;
   }

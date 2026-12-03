@@ -20,8 +20,8 @@ ração, vacinas, veneno para rato etc.
 - **Histórico de lotes**: lotes anteriores com resumo (duração, animais, ração total).
 
 ### 2. Açude
-- **Medições da água**: data e hora, pH, temperatura, oxigênio dissolvido, amônia,
-  transparência, outras que forem surgindo.
+- **Medições da água**: data e hora, pH, oxigênio e amônia (feitas juntas, com o aparelho
+  eletrônico).
 - **Alimentação dos peixes**: quantidade, horário.
 - **Gráfico do pH** (e das outras medições) ao longo do tempo, com faixa ideal destacada.
 - **Alertas**: aviso quando a medição sai da faixa ideal ou quando passa X dias sem medir.

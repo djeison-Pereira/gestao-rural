@@ -63,11 +63,11 @@ data_prevista_carregamento − hoje.
 |---|---|---|
 | data_hora | data/hora | |
 | ph | decimal | |
-| temperatura_c | decimal | opcional |
-| oxigenio_mg_l | decimal | opcional |
-| amonia_mg_l | decimal | opcional |
-| transparencia_cm | decimal | opcional |
-| observacoes | texto | |
+| oxigenio | decimal | mg/L |
+| amonia | decimal | mg/L |
+| obs | texto | |
+
+As três medições são feitas de uma vez com o aparelho eletrônico; basta preencher pelo menos uma.
 
 ### `alimentacao_peixe`
 | campo | tipo |
@@ -77,7 +77,8 @@ data_prevista_carregamento − hoje.
 | tipo_racao | texto |
 
 ### `configuracao_faixas`
-Faixa ideal de cada medição (ex.: pH mínimo/máximo) para destacar no gráfico e gerar alerta.
+Faixa ideal de cada medição para destacar no gráfico e gerar alerta (editável em ⚙️):
+pH 6,5 a 8,5 · oxigênio mínimo 4 mg/L · amônia máxima 1 mg/L.
 
 ## Piscina
 
