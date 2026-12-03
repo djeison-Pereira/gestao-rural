@@ -631,7 +631,7 @@ function telaPlanta() {
     </div></div>`;
   return `<div class="planta-barra">
       <a class="btn sec pequeno" href="#chiqueiro">‹ Chiqueiro</a>
-      ${db.baias.length ? `<button class="pequeno ${modoTamanho ? '' : 'sec'}" data-modo-tamanho>${modoTamanho ? '✔ Pronto' : '📐 Ajustar tamanhos'}</button>` : ''}
+      ${db.baias.length ? `<button class="pequeno ${modoTamanho ? '' : 'sec'}" data-modo-tamanho>${modoTamanho ? '✔ Pronto' : '📐 Ajustar planta'}</button>` : ''}
     </div>
     <div class="planta-scroll grande"><div class="planta">
       ${lado('A')}
@@ -639,8 +639,8 @@ function telaPlanta() {
       ${lado('B')}
     </div></div>
     <p class="suave">${modoTamanho
-      ? 'Arraste a faixa verde de baixo para mudar o comprimento ao longo do corredor, e a de fora para mudar o fundo. Os tamanhos andam de 0,5 em 0,5 m.'
-      : db.baias.length ? 'Toque num espaço para mudar porcos, comedouros, número ou posição. Os botões "+ Baia" e "+ Outro espaço" ficam no fim de cada lado.'
+      ? 'Segure o meio de um espaço e arraste para mudar a ordem (pode passar para o outro lado do corredor). As faixas verdes mudam o tamanho: a de baixo, o comprimento; a de fora, o fundo. Para rolar, arraste pelo corredor.'
+      : db.baias.length ? 'Toque num espaço para mudar porcos, comedouros ou número. Para mudar a ordem ou o tamanho, use "📐 Ajustar planta". Os botões "+ Baia" e "+ Outro espaço" ficam no fim de cada lado.'
         : 'Monte o chiqueiro de cima para baixo: use "+ Baia" e "+ Outro espaço" (escritório, corredor vazio, carregador) de cada lado do corredor.'}</p>
     ${db.baias.length ? numerosPlanta() : ''}`;
 }
@@ -686,6 +686,87 @@ function fimArraste() {
 }
 document.addEventListener('pointerup', fimArraste);
 document.addEventListener('pointercancel', fimArraste);
+
+/* ---------- arrastar um espaço para mudar a ordem (só no modo "Ajustar") ----------
+   Só começa a arrastar depois que o dedo anda um pouco: um toque simples continua abrindo
+   o formulário. Uma linha verde mostra onde o espaço vai cair; dá para trocar de lado. Perto
+   da borda de cima/de baixo da caixa, a planta rola sozinha. */
+let reordem = null;
+
+document.addEventListener('pointerdown', (e) => {
+  if (!modoTamanho || e.target.closest('.alca')) return;
+  const el = e.target.closest('.planta .baia');
+  if (!el) return;
+  const caixa = el.closest('.planta-scroll');
+  reordem = { el, caixa, id: el.dataset.baia, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, scroll0: caixa.scrollTop, ativo: false, pointerId: e.pointerId };
+});
+
+document.addEventListener('pointermove', (e) => {
+  const r = reordem;
+  if (!r || e.pointerId !== r.pointerId) return;
+  r.x = e.clientX;
+  r.y = e.clientY;
+  if (!r.ativo) {
+    if (Math.hypot(r.x - r.x0, r.y - r.y0) < 8) return;
+    r.ativo = true;
+    r.el.classList.add('arrastando');
+    try { r.el.setPointerCapture(r.pointerId); } catch { /* já soltou */ }
+    r.marcador = Object.assign(document.createElement('div'), { className: 'marcador-ordem' });
+    r.timer = setInterval(rolarAoArrastar, 16);
+  }
+  e.preventDefault();
+  posicionarReordem();
+});
+
+/** Move o espaço com o dedo e coloca a linha verde no lugar onde ele vai cair. */
+function posicionarReordem() {
+  const r = reordem;
+  r.el.style.transform = `translate(${r.x - r.x0}px, ${r.y - r.y0 + r.caixa.scrollTop - r.scroll0}px)`;
+  const corredor = r.caixa.querySelector('.corredor').getBoundingClientRect();
+  r.lado = r.x < corredor.left + corredor.width / 2 ? 'A' : 'B';
+  const ladoEl = r.caixa.querySelector(`.lado-${r.lado.toLowerCase()}`);
+  const outros = [...ladoEl.querySelectorAll('.baia')].filter((x) => x !== r.el);
+  r.indice = outros.findIndex((x) => { const q = x.getBoundingClientRect(); return r.y < q.top + q.height / 2; });
+  if (r.indice < 0) r.indice = outros.length;
+  r.marcador.style.width = `${r.el.offsetWidth}px`;
+  ladoEl.insertBefore(r.marcador, outros[r.indice] || ladoEl.querySelector('.lado-botoes'));
+}
+
+function rolarAoArrastar() {
+  const r = reordem;
+  if (!r?.ativo) return;
+  const q = r.caixa.getBoundingClientRect();
+  const borda = 56;
+  const passo = r.y < q.top + borda ? -12 : r.y > q.bottom - borda ? 12 : 0;
+  if (!passo) return;
+  const antes = r.caixa.scrollTop;
+  r.caixa.scrollTop += passo;
+  if (r.caixa.scrollTop !== antes) posicionarReordem();
+}
+
+function fimReordem(e) {
+  const r = reordem;
+  if (!r || (e && e.pointerId !== r.pointerId)) return;
+  reordem = null;
+  if (!r.ativo) return; // foi só um toque: deixa o clique abrir o formulário
+  clearInterval(r.timer);
+  ignorarClique = true;
+  setTimeout(() => { ignorarClique = false; }, 50);
+  if (e?.type === 'pointerup') {
+    const b = db.baias.find((x) => x.id === r.id);
+    const origem = b.lado;
+    const destino = baiasDoLado(r.lado).filter((x) => x.id !== b.id);
+    destino.splice(r.indice, 0, b);
+    b.lado = r.lado;
+    b.atualizado_em = new Date().toISOString();
+    destino.forEach((x, i) => { x.ordem = i; });
+    if (origem !== r.lado) baiasDoLado(origem).forEach((x, i) => { x.ordem = i; });
+    salvar();
+  }
+  render();
+}
+document.addEventListener('pointerup', fimReordem);
+document.addEventListener('pointercancel', fimReordem);
 
 /** Regulagem em vigor hoje (a mais recente com data até hoje). */
 const regulagemAtual = () => ordenar(db.regulagem.filter((r) => r.data <= hoje()))[0];

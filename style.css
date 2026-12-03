@@ -177,7 +177,9 @@ button.pequeno { min-height: 36px; padding: 6px 12px; font-size: .9rem; }
   padding: 3px 5px; border: 2px solid #8b6b3d; border-radius: 6px; background: #fff7e8;
   font-size: 11px; line-height: 1.3; user-select: none; -webkit-user-select: none;
 }
-.baia.ajustando { border-style: dashed; padding-bottom: 18px; }
+.baia.ajustando { border-style: dashed; padding-bottom: 18px; touch-action: none; cursor: grab; }
+.baia.arrastando { z-index: 10; opacity: .85; cursor: grabbing; box-shadow: 0 8px 20px rgba(0, 0, 0, .25); }
+.marcador-ordem { flex: none; height: 4px; border-radius: 2px; background: var(--verde); }
 .lado-a .baia.ajustando { padding-left: 19px; }
 .lado-b .baia.ajustando { padding-right: 19px; }
 .baia-num { font-size: 16px; font-weight: 800; color: #5b4220; }
