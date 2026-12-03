@@ -15,12 +15,23 @@ const CONFIG_PADRAO = {
   o2Min: 4,          // oxigênio mínimo (mg/L)
   amoniaMax: 1,      // amônia máxima (mg/L)
   diasSemMedir: 3,   // avisar se passar disso sem medir o açude
+  abas: { chiqueiro: true, acude: true, piscina: true, trabalho: true }, // abas ligadas
+  introFeita: false, // já passou pela introdução do primeiro uso
 };
 
-const COLECOES = ['lotes', 'racao', 'vacinas', 'ratos', 'ocorrencias', 'regulagem', 'baias', 'medicoes', 'tratador', 'peixes_mortos', 'piscina', 'trabalhos'];
+/** Abas que dá para ligar/desligar em ⚙️ (Início e ⚙️ estão sempre lá). */
+const ABAS = [
+  { k: 'chiqueiro', l: 'Chiqueiro', i: '🐷' },
+  { k: 'acude', l: 'Açude', i: '🐟' },
+  { k: 'piscina', l: 'Piscina', i: '🏊' },
+  { k: 'trabalho', l: 'Trabalho', i: '🛠️' },
+];
+const abaLigada = (k) => db.config.abas?.[k] !== false;
+
+const COLECOES = ['lotes', 'racao', 'vacinas', 'ratos', 'ocorrencias', 'regulagem', 'baias', 'medicoes', 'povoamentos', 'tratador', 'racao_peixes', 'peixes_mortos', 'piscina', 'trabalhos'];
 
 function vazio() {
-  const d = { config: { ...CONFIG_PADRAO } };
+  const d = { config: { ...CONFIG_PADRAO, abas: { ...CONFIG_PADRAO.abas } } };
   COLECOES.forEach((c) => { d[c] = []; });
   return d;
 }
@@ -29,7 +40,10 @@ function normalizar(d) {
   const base = vazio();
   if (!d || typeof d !== 'object') return base;
   COLECOES.forEach((c) => { base[c] = Array.isArray(d[c]) ? d[c] : []; });
-  base.config = { ...CONFIG_PADRAO, ...(d.config || {}) };
+  const cfg = d.config || {};
+  base.config = { ...CONFIG_PADRAO, ...cfg, abas: { ...CONFIG_PADRAO.abas, ...(cfg.abas || {}) } };
+  // quem já usava o app antes da introdução existir não precisa passar por ela
+  if (cfg.introFeita === undefined) base.config.introFeita = !!cfg.nome || COLECOES.some((c) => base[c].length > 0);
   return base;
 }
 
@@ -122,7 +136,9 @@ const soma = (lista, k) => lista.reduce((t, r) => t + (Number(r[k]) || 0), 0);
    ===================================================================== */
 
 const FASES_RACAO = ['Pré-inicial', 'Inicial', 'Crescimento', 'Terminação', 'Outra'];
-const AREAS = ['Chiqueiro', 'Açude', 'Piscina', 'Cerca', 'Roça', 'Manutenção', 'Outro'];
+const TIPOS_ESPACO = ['Baia', 'Escritório', 'Corredor vazio', 'Carregador', 'Outro'];
+/** Registro antigo sem tipo é baia. */
+const ehBaia = (r) => !r || !r.tipo || r.tipo === 'Baia';
 const SERVICOS_PISCINA = ['Aspirar', 'Escovar', 'Peneirar', 'Cloro', 'Ajuste de pH', 'Algicida', 'Clarificante', 'Retrolavagem do filtro', 'Limpar pré-filtro', 'Completar água'];
 
 // t: text | num | date | datetime | select | area | checks
@@ -140,6 +156,10 @@ const FORMS = {
       { k: 'peso_saida', l: 'Peso médio na saída (kg)', t: 'num', edicao: 1 },
       obs,
     ],
+    // encerrar fica aqui dentro do "Editar", e não solto na tela, para ninguém tocar sem querer
+    acoes: (l) => (l.data_carregamento ? [] : [
+      { l: '🚚 Carregou (encerrar lote)', fn: () => abrirForm('lotes', { ...l, data_carregamento: hoje() }) },
+    ]),
   },
   racao: {
     titulo: 'Ração recebida', lote: 1, campos: [
@@ -186,30 +206,39 @@ const FORMS = {
     ],
   },
   baias: {
-    titulo: 'Baia', campos: [
-      { k: 'numero', l: 'Número da baia', t: 'num', int: 1, req: 1, def: () => proximoNumeroBaia() },
-      { k: 'lado', l: 'Lado do corredor', t: 'select', op: [{ v: 'A', l: 'Lado de cima' }, { v: 'B', l: 'Lado de baixo' }], def: () => 'A' },
-      { k: 'largura', l: 'Largura, ao longo do corredor (m)', t: 'num', req: 1, lembrar: 1, def: () => 3 },
+    // "mostrar": o campo só aparece quando o tipo escolhido no formulário combina
+    titulo: 'Baias e espaços', tituloForm: (r) => (ehBaia(r) ? 'Baia' : r.tipo || 'Espaço'), campos: [
+      { k: 'tipo', l: 'O que é', t: 'select', op: TIPOS_ESPACO, def: () => 'Baia' },
+      { k: 'nome', l: 'Nome (opcional)', t: 'text', ph: 'Ex.: depósito, farmácia, rampa', mostrar: (v) => !ehBaia(v) },
+      { k: 'numero', l: 'Número da baia', t: 'num', int: 1, req: 1, def: () => proximoNumeroBaia(), mostrar: ehBaia },
+      { k: 'lado', l: 'Lado do corredor', t: 'select', op: [{ v: 'A', l: 'Lado esquerdo' }, { v: 'B', l: 'Lado direito' }], def: () => 'A' },
+      { k: 'largura', l: 'Comprimento ao longo do corredor (m)', t: 'num', req: 1, lembrar: 1, def: () => 3 },
       { k: 'comprimento', l: 'Fundo (m)', t: 'num', req: 1, lembrar: 1, def: () => 4 },
-      { k: 'porcos', l: 'Quantos porcos tem agora', t: 'num', int: 1,
+      { k: 'porcos', l: 'Quantos porcos tem agora', t: 'num', int: 1, mostrar: ehBaia,
         ajuda: 'As mortes registradas nesta baia depois desta contagem são descontadas sozinhas.' },
-      { k: 'sexo', l: 'Sexo', t: 'select', op: ['Machos', 'Fêmeas', 'Misto', '—'], def: () => '—' },
-      { k: 'com_pequenos', l: 'Comedouros pequenos', t: 'num', int: 1, lembrar: 1, def: () => 0 },
-      { k: 'com_grandes', l: 'Comedouros grandes', t: 'num', int: 1, lembrar: 1, def: () => 0 },
+      { k: 'sexo', l: 'Sexo', t: 'select', op: ['Machos', 'Fêmeas', 'Misto', '—'], def: () => '—', mostrar: ehBaia },
+      { k: 'com_pequenos', l: 'Comedouros pequenos', t: 'num', int: 1, lembrar: 1, def: () => 0, mostrar: ehBaia },
+      { k: 'com_grandes', l: 'Comedouros grandes', t: 'num', int: 1, lembrar: 1, def: () => 0, mostrar: ehBaia },
       obs,
     ],
-    validar: (v, reg) => (db.baias.some((b) => b.numero === v.numero && b.id !== reg?.id) ? `Já existe a baia ${v.numero}.` : '')
-      || (v.largura < 0.5 || v.comprimento < 0.5 ? 'Largura e fundo precisam ser de pelo menos 0,5 m.' : ''),
+    validar: (v, reg) => (ehBaia(v) && db.baias.some((b) => ehBaia(b) && b.numero === v.numero && b.id !== reg?.id) ? `Já existe a baia ${v.numero}.` : '')
+      || (v.largura < 0.5 || v.comprimento < 0.5 ? 'Comprimento e fundo precisam ser de pelo menos 0,5 m.' : ''),
     antesSalvar: (v, reg) => {
-      // contou de novo os porcos: as mortes passam a ser descontadas a partir de agora
-      if (!reg || reg.porcos !== v.porcos) v.contagem_em = new Date().toISOString();
+      if (ehBaia(v)) {
+        v.nome = '';
+        // contou de novo os porcos: as mortes passam a ser descontadas a partir de agora
+        if (!reg || reg.porcos !== v.porcos) v.contagem_em = new Date().toISOString();
+      } else {
+        // escritório, corredor etc. não têm número nem porcos
+        Object.assign(v, { numero: '', porcos: '', sexo: '', com_pequenos: '', com_grandes: '' });
+      }
       // trocou de lado: vai para o fim do outro lado
       if (reg && reg.lado !== v.lado) v.ordem = proximaOrdem(v.lado);
     },
     acoes: (b) => [
-      { l: '◀ Mover', fn: () => moverBaia(b, -1) },
-      { l: 'Mover ▶', fn: () => moverBaia(b, +1) },
-      { l: '✝ Morte nesta baia', fn: () => abrirForm('ocorrencias', null, { tipo: 'Morte', quantidade: 1, baia: b.id }) },
+      { l: '▲ Subir', fn: () => moverBaia(b, -1) },
+      { l: '▼ Descer', fn: () => moverBaia(b, +1) },
+      ...(ehBaia(b) ? [{ l: '✝ Morte nesta baia', fn: () => abrirForm('ocorrencias', null, { tipo: 'Morte', quantidade: 1, baia: b.id }) }] : []),
     ],
   },
   peixes_mortos: {
@@ -219,6 +248,15 @@ const FORMS = {
       { k: 'especie', l: 'Espécie', t: 'text', lembrar: 1, ph: 'Ex.: tilápia' },
       { k: 'tamanho', l: 'Tamanho', t: 'select', op: ['—', 'Pequeno', 'Médio', 'Grande'], def: () => '—' },
       { k: 'causa', l: 'Causa provável', t: 'text', ph: 'Ex.: falta de oxigênio, doença, não sei' },
+      obs,
+    ],
+  },
+  povoamentos: {
+    titulo: 'Peixes alojados', campos: [
+      { k: 'data', l: 'Dia que os peixes foram alojados', t: 'date', req: 1, def: hoje },
+      { k: 'quantidade', l: 'Quantos peixes', t: 'num', int: 1, req: 1 },
+      { k: 'especie', l: 'Espécie', t: 'text', lembrar: 1, ph: 'Ex.: tilápia' },
+      { k: 'peso', l: 'Peso médio na entrada (g)', t: 'num' },
       obs,
     ],
   },
@@ -245,6 +283,15 @@ const FORMS = {
       obs,
     ],
   },
+  racao_peixes: {
+    titulo: 'Ração dos peixes recebida', campos: [
+      { k: 'data', l: 'Dia que chegou', t: 'date', req: 1, def: hoje },
+      { k: 'kg', l: 'Quantidade (kg)', t: 'num', req: 1, ph: 'Ex.: 500 (20 sacos de 25 kg)' },
+      { k: 'tipo', l: 'Tipo de ração', t: 'text', lembrar: 1, ph: 'Ex.: extrusada 32% proteína, 4 a 6 mm' },
+      { k: 'valor', l: 'Valor pago (R$)', t: 'num', casas: 2 },
+      obs,
+    ],
+  },
   piscina: {
     titulo: 'Limpeza da piscina', campos: [
       { k: 'data', l: 'Data', t: 'date', req: 1, def: hoje },
@@ -255,15 +302,13 @@ const FORMS = {
       obs,
     ],
   },
+  // tarefas da aba Trabalho (registros antigos, do diário, não têm "feita" e contam como feitos)
   trabalhos: {
-    titulo: 'Trabalho do dia', campos: [
-      { k: 'data', l: 'Data', t: 'date', req: 1, def: hoje },
-      { k: 'area', l: 'Área', t: 'select', op: AREAS, lembrar: 1, def: () => AREAS[0] },
-      { k: 'descricao', l: 'O que foi feito', t: 'area', req: 1 },
-      { k: 'quem', l: 'Quem fez', t: 'text', def: () => db.config.nome },
-      { k: 'horas', l: 'Horas trabalhadas', t: 'num' },
-      { k: 'gasto', l: 'Gasto (R$)', t: 'num', casas: 2 },
+    titulo: 'Tarefa', campos: [
+      { k: 'descricao', l: 'Tarefa', t: 'text', req: 1, ph: 'Ex.: consertar a cerca do açude' },
+      { k: 'data', l: 'Para que dia', t: 'date', req: 1, def: () => (telaAtual() === 'trabalho' ? diaSel : hoje()) },
     ],
+    antesSalvar: (v, reg) => { if (!reg) v.feita = false; },
   },
 };
 
@@ -355,7 +400,7 @@ function abrirForm(col, reg, pre = {}) {
 
   dlg.innerHTML = `
     <form novalidate>
-      <h2>${editando ? 'Editar' : 'Anotar'}: ${esc(pre._titulo || f.titulo)}</h2>
+      <h2>${editando ? 'Editar' : 'Anotar'}: ${esc(pre._titulo || (f.tituloForm ? f.tituloForm(reg || pre) : f.titulo))}</h2>
       ${campos.map((c) => htmlCampo(c, editando ? (reg[c.k] ?? (c.t === 'checks' ? [] : '')) : (c.k in pre ? pre[c.k] : valorPadrao(col, c)))).join('')}
       ${acoes.length ? `<div class="linha-botoes form-acoes">${acoes.map((a, i) => `<button type="button" class="sec pequeno" data-acao="${i}">${a.l}</button>`).join('')}</div>` : ''}
       <div class="form-botoes">
@@ -366,6 +411,16 @@ function abrirForm(col, reg, pre = {}) {
     </form>`;
 
   const form = dlg.querySelector('form');
+
+  // campos com "mostrar" aparecem ou somem conforme o que está escolhido nas listas
+  const blocoDo = (c) => form.querySelector(`[name="${c.k}"]`)?.closest('.campo');
+  const escondido = (c) => !!c.mostrar && !!blocoDo(c)?.hidden;
+  const atualizarVisiveis = () => {
+    const atual = Object.fromEntries(campos.filter((c) => c.t === 'select').map((c) => [c.k, form.elements[c.k].value]));
+    campos.forEach((c) => { if (c.mostrar && blocoDo(c)) blocoDo(c).hidden = !c.mostrar(atual); });
+  };
+  atualizarVisiveis();
+  form.addEventListener('change', atualizarVisiveis);
 
   form.addEventListener('click', (e) => {
     const iAcao = e.target.closest('[data-acao]')?.dataset.acao;
@@ -390,6 +445,7 @@ function abrirForm(col, reg, pre = {}) {
     const v = {};
     let problema = '';
     for (const c of campos) {
+      if (escondido(c)) continue;
       if (c.t === 'checks') {
         v[c.k] = [...form.querySelectorAll(`input[name="${c.k}"]:checked`)].map((i) => i.value);
         continue;
@@ -478,15 +534,18 @@ function resumoLote(l) {
 }
 
 /* ---------- baias ----------
-   Planta: corredor no meio, lado A (em cima) e lado B (embaixo). Cada baia tem número,
-   largura (ao longo do corredor) e fundo, em metros; "ordem" diz a posição dentro do lado. */
+   Planta vertical (o chiqueiro é comprido): corredor no meio, de cima a baixo; lado A à
+   esquerda e lado B à direita. Cada espaço (baia, escritório, corredor vazio, carregador...)
+   tem "largura" (comprimento ao longo do corredor, vira a altura no desenho) e fundo
+   ("comprimento", vira a largura), em metros; "ordem" diz a posição dentro do lado. */
 
 const ESCALA = 26; // pixels por metro na planta
 let modoTamanho = false;
 
-const baiasOrdenadas = () => [...db.baias].sort((a, b) => (Number(a.numero) || 0) - (Number(b.numero) || 0));
+const soBaias = () => db.baias.filter(ehBaia);
+const baiasOrdenadas = () => soBaias().sort((a, b) => (Number(a.numero) || 0) - (Number(b.numero) || 0));
 const baiasDoLado = (lado) => db.baias.filter((b) => b.lado === lado).sort((a, b) => (a.ordem ?? 0) - (b.ordem ?? 0));
-const proximoNumeroBaia = () => db.baias.reduce((m, b) => Math.max(m, Number(b.numero) || 0), 0) + 1;
+const proximoNumeroBaia = () => soBaias().reduce((m, b) => Math.max(m, Number(b.numero) || 0), 0) + 1;
 const proximaOrdem = (lado) => baiasDoLado(lado).reduce((m, b) => Math.max(m, b.ordem ?? 0), -1) + 1;
 const nomeBaia = (id) => { const b = db.baias.find((x) => x.id === id); return b ? `Baia ${b.numero}` : ''; };
 
@@ -494,7 +553,7 @@ function moverBaia(b, dir) {
   const lado = baiasDoLado(b.lado);
   const i = lado.findIndex((x) => x.id === b.id);
   const viz = lado[i + dir];
-  if (!viz) { avisar(dir < 0 ? 'Já é a primeira do lado.' : 'Já é a última do lado.'); return; }
+  if (!viz) { avisar(dir < 0 ? 'Já está no começo do lado.' : 'Já está no fim do lado.'); return; }
   // garante ordens distintas antes de trocar
   lado.forEach((x, k) => { x.ordem = k; });
   [lado[i].ordem, viz.ordem] = [viz.ordem, lado[i].ordem];
@@ -510,45 +569,80 @@ function porcosNaBaia(b) {
   return Number(b.porcos) - mortesDaBaia(b, b.contagem_em);
 }
 
+const ICONE_ESPACO = { 'Escritório': '🏢', 'Corredor vazio': '', 'Carregador': '🚚', 'Outro': '' };
+const classeEspaco = (tipo) => ({ 'Escritório': 'escritorio', 'Corredor vazio': 'corredor', 'Carregador': 'carregador' }[tipo] || 'outro');
+
 function htmlBaia(b) {
-  const vivos = porcosNaBaia(b);
-  const loteId = loteAtivo()?.id;
-  const mortesLote = soma(db.ocorrencias.filter((o) => o.tipo === 'Morte' && o.baia === b.id && o.lote_id === loteId), 'quantidade');
-  const sexo = { Machos: '♂', Fêmeas: '♀', Misto: '♂♀' }[b.sexo] || '';
-  const com = juntar(Number(b.com_pequenos) ? `${b.com_pequenos} peq.` : '', Number(b.com_grandes) ? `${b.com_grandes} gr.` : '');
-  return `<div class="baia${modoTamanho ? ' ajustando' : ''}" data-editar="baias:${b.id}" data-baia="${b.id}"
-      style="width:${b.largura * ESCALA}px;height:${b.comprimento * ESCALA}px" title="Baia ${b.numero}">
-    <div class="baia-num">${esc(b.numero)}</div>
-    ${vivos !== null ? `<div>🐷 ${fmtNum(vivos, 0)} ${sexo}</div>` : sexo ? `<div>${sexo}</div>` : ''}
-    ${com ? `<div>🥣 ${com}</div>` : ''}
-    ${mortesLote ? `<div class="baia-morte">✝ ${fmtNum(mortesLote, 0)}</div>` : ''}
+  let miolo;
+  let rotulo;
+  let classe = 'baia';
+  if (ehBaia(b)) {
+    const vivos = porcosNaBaia(b);
+    const loteId = loteAtivo()?.id;
+    const mortesLote = soma(db.ocorrencias.filter((o) => o.tipo === 'Morte' && o.baia === b.id && o.lote_id === loteId), 'quantidade');
+    const sexo = { Machos: '♂', Fêmeas: '♀', Misto: '♂♀' }[b.sexo] || '';
+    const com = juntar(Number(b.com_pequenos) ? `${b.com_pequenos} peq.` : '', Number(b.com_grandes) ? `${b.com_grandes} gr.` : '');
+    rotulo = `Baia ${b.numero}`;
+    miolo = `<div class="baia-num">${esc(b.numero)}</div>
+      ${vivos !== null ? `<div>🐷 ${fmtNum(vivos, 0)} ${sexo}</div>` : sexo ? `<div>${sexo}</div>` : ''}
+      ${com ? `<div>🥣 ${com}</div>` : ''}
+      ${mortesLote ? `<div class="baia-morte">✝ ${fmtNum(mortesLote, 0)}</div>` : ''}`;
+  } else {
+    const icone = ICONE_ESPACO[b.tipo] || '';
+    rotulo = b.nome || b.tipo;
+    classe += ` espaco espaco-${classeEspaco(b.tipo)}`;
+    miolo = `<div class="espaco-nome">${icone ? `${icone} ` : ''}${esc(rotulo)}</div>${b.nome && b.tipo !== 'Outro' ? `<div class="suave">${esc(b.tipo)}</div>` : ''}`;
+  }
+  return `<div class="${classe}${modoTamanho ? ' ajustando' : ''}" data-editar="baias:${b.id}" data-baia="${b.id}"
+      style="height:${b.largura * ESCALA}px;width:${b.comprimento * ESCALA}px" title="${esc(rotulo)}">
+    ${miolo}
     <div class="baia-medida">${fmtNum(b.largura)}×${fmtNum(b.comprimento)} m</div>
-    ${modoTamanho ? '<div class="alca alca-l" data-alca="l" aria-label="Arraste para mudar a largura"></div><div class="alca alca-p" data-alca="p" aria-label="Arraste para mudar o fundo"></div>' : ''}
+    ${modoTamanho ? '<div class="alca alca-l" data-alca="l" aria-label="Arraste para mudar o comprimento ao longo do corredor"></div><div class="alca alca-p" data-alca="p" aria-label="Arraste para mudar o fundo"></div>' : ''}
   </div>`;
 }
 
-function cartaoBaias() {
-  const lado = (l) => `<div class="lado lado-${l.toLowerCase()}">${baiasDoLado(l).map(htmlBaia).join('')}
-    <button class="baia-add" data-nova-baia="${l}" aria-label="Adicionar baia no lado de ${l === 'A' ? 'cima' : 'baixo'}">+<br>Baia</button></div>`;
-  const comPorcos = db.baias.map(porcosNaBaia).filter((n) => n !== null);
+/** Números da planta: porcos, baias, comedouros e metros desenhados em cada lado. */
+function numerosPlanta() {
+  const baias = soBaias();
+  const comPorcos = baias.map(porcosNaBaia).filter((n) => n !== null);
   const total = comPorcos.reduce((t, n) => t + n, 0);
-  const pequenos = soma(db.baias, 'com_pequenos');
-  const grandes = soma(db.baias, 'com_grandes');
-  return `<section class="cartao">
-    <h2>🏠 Baias${db.baias.length ? `<button class="pequeno ${modoTamanho ? '' : 'sec '}acao" data-modo-tamanho>${modoTamanho ? '✔ Pronto' : '📐 Ajustar tamanhos'}</button>` : ''}</h2>
-    <div class="planta-scroll"><div class="planta">
+  const metros = (l) => soma(baiasDoLado(l), 'largura');
+  return `<div class="numeros">
+    <div><b>${fmtNum(total, 0)}</b><span>porcos nas baias${comPorcos.length < baias.length ? ' (falta contar alguma)' : ''}</span></div>
+    <div><b>${plural(baias.length, 'baia', 'baias')}</b><span>comedouros: ${fmtNum(soma(baias, 'com_pequenos'), 0)} pequenos, ${fmtNum(soma(baias, 'com_grandes'), 0)} grandes</span></div>
+    <div><b>${fmtNum(metros('A'))} m · ${fmtNum(metros('B'))} m</b><span>desenhados no lado esquerdo · direito</span></div>
+  </div>`;
+}
+
+/** Na aba Chiqueiro: só o resumo. A planta abre numa tela própria (#planta). */
+function cartaoBaias() {
+  return `<a class="cartao" href="#planta">
+    <h2>🏠 Planta do chiqueiro<span class="acao suave">abrir ›</span></h2>
+    ${db.baias.length ? numerosPlanta() : '<div class="suave">Nenhuma baia ainda. Toque aqui para montar a planta.</div>'}
+  </a>`;
+}
+
+function telaPlanta() {
+  const nomeLado = (l) => (l === 'A' ? 'esquerdo' : 'direito');
+  const lado = (l) => `<div class="lado lado-${l.toLowerCase()}">${baiasDoLado(l).map(htmlBaia).join('')}
+    <div class="lado-botoes">
+      <button class="baia-add" data-nova-baia="${l}" aria-label="Adicionar baia no lado ${nomeLado(l)}">+ Baia</button>
+      <button class="baia-add" data-novo-espaco="${l}" aria-label="Adicionar escritório, corredor ou outro espaço no lado ${nomeLado(l)}">+ Outro espaço</button>
+    </div></div>`;
+  return `<div class="planta-barra">
+      <a class="btn sec pequeno" href="#chiqueiro">‹ Chiqueiro</a>
+      ${db.baias.length ? `<button class="pequeno ${modoTamanho ? '' : 'sec'}" data-modo-tamanho>${modoTamanho ? '✔ Pronto' : '📐 Ajustar tamanhos'}</button>` : ''}
+    </div>
+    <div class="planta-scroll grande"><div class="planta">
       ${lado('A')}
       <div class="corredor">corredor</div>
       ${lado('B')}
     </div></div>
-    ${db.baias.length ? `<div class="numeros">
-      <div><b>${fmtNum(total, 0)}</b><span>porcos nas baias${comPorcos.length < db.baias.length ? ' (falta contar alguma)' : ''}</span></div>
-      <div><b>${plural(db.baias.length, 'baia', 'baias')}</b><span>comedouros: ${fmtNum(pequenos, 0)} pequenos, ${fmtNum(grandes, 0)} grandes</span></div>
-    </div>` : ''}
     <p class="suave">${modoTamanho
-      ? 'Arraste a faixa verde da direita para mudar a largura, e a de fora para mudar o fundo. Os tamanhos andam de 0,5 em 0,5 m.'
-      : db.baias.length ? 'Toque numa baia para mudar os porcos, comedouros, número ou posição.' : 'Toque em "+ Baia" de cada lado do corredor para montar o chiqueiro.'}</p>
-  </section>`;
+      ? 'Arraste a faixa verde de baixo para mudar o comprimento ao longo do corredor, e a de fora para mudar o fundo. Os tamanhos andam de 0,5 em 0,5 m.'
+      : db.baias.length ? 'Toque num espaço para mudar porcos, comedouros, número ou posição. Os botões "+ Baia" e "+ Outro espaço" ficam no fim de cada lado.'
+        : 'Monte o chiqueiro de cima para baixo: use "+ Baia" e "+ Outro espaço" (escritório, corredor vazio, carregador) de cada lado do corredor.'}</p>
+    ${db.baias.length ? numerosPlanta() : ''}`;
 }
 
 // arrastar as alças para redimensionar
@@ -568,12 +662,14 @@ document.addEventListener('pointermove', (e) => {
   const a = arraste;
   const passo = (m) => Math.max(0.5, Math.round(m * 2) / 2);
   if (a.tipo === 'l') {
-    a.novaLargura = passo(a.largura + (e.clientX - a.x) / ESCALA);
-    a.el.style.width = `${a.novaLargura * ESCALA}px`;
+    // alça de baixo: comprimento ao longo do corredor (altura no desenho)
+    a.novaLargura = passo(a.largura + (e.clientY - a.y) / ESCALA);
+    a.el.style.height = `${a.novaLargura * ESCALA}px`;
   } else {
-    const dy = (e.clientY - a.y) / ESCALA;
-    a.novoComprimento = passo(a.comprimento + (a.b.lado === 'A' ? -dy : dy));
-    a.el.style.height = `${a.novoComprimento * ESCALA}px`;
+    // alça de fora: fundo (no lado esquerdo cresce para a esquerda)
+    const dx = (e.clientX - a.x) / ESCALA;
+    a.novoComprimento = passo(a.comprimento + (a.b.lado === 'A' ? -dx : dx));
+    a.el.style.width = `${a.novoComprimento * ESCALA}px`;
   }
   a.el.querySelector('.baia-medida').textContent = `${fmtNum(a.novaLargura ?? a.largura)}×${fmtNum(a.novoComprimento ?? a.comprimento)} m`;
 });
@@ -682,6 +778,65 @@ function programacoesTratador() {
 
 const tratadorAtual = () => programacoesTratador().find((p) => p.atual);
 
+/** kg que o tratador jogou de `desde` (data, inclusive) até agora, somando todas as programações. */
+function jogadoDesde(desde) {
+  const h = hoje();
+  const horaAgora = agora().slice(11, 16);
+  return programacoesTratador().reduce((t, p) => {
+    if (p.futura) return t;
+    const ini = p.data > desde ? p.data : desde;
+    if (ini > h || (p.ate && p.ate <= ini)) return t;
+    const vezes = p.ate
+      ? difDias(ini, p.ate) * p.n
+      : difDias(ini, h) * p.n + (p.horarios || []).filter((x) => x <= horaAgora).length;
+    return t + vezes * p.kgVez;
+  }, 0);
+}
+
+/* ---------- ração dos peixes ----------
+   Estoque estimado = tudo o que foi recebido − o que o tratador jogou desde a primeira entrega. */
+function estoqueRacaoPeixes() {
+  const regs = db.racao_peixes;
+  if (!regs.length) return null;
+  const primeira = regs.reduce((m, r) => (r.data < m ? r.data : m), regs[0].data);
+  const recebido = soma(regs, 'kg');
+  const temTratador = db.tratador.length > 0;
+  const jogado = temTratador ? jogadoDesde(primeira) : 0;
+  const t = tratadorAtual();
+  const estoque = recebido - jogado;
+  return { primeira, recebido, jogado, estoque, temTratador, diasRestantes: t && t.kgDia > 0 && estoque > 0 ? estoque / t.kgDia : null };
+}
+
+/* ---------- peixes alojados ----------
+   Vale o alojamento mais recente; os peixes mortos anotados a partir dele são descontados. */
+const povoamentoAtual = () => ordenar(db.povoamentos)[0];
+function resumoPeixes(p) {
+  const mortos = soma(db.peixes_mortos.filter((m) => m.data >= p.data), 'quantidade');
+  return { dias: Math.max(0, difDias(p.data, hoje())), mortos, vivos: (Number(p.quantidade) || 0) - mortos };
+}
+function textoPeixes(p) {
+  const r = resumoPeixes(p);
+  return juntar(`${plural(r.vivos, 'peixe', 'peixes')}${p.especie ? ` (${esc(p.especie)})` : ''}`, `${plural(r.dias, 'dia', 'dias')} de alojamento`);
+}
+function cartaoPeixes() {
+  const p = povoamentoAtual();
+  if (!p) {
+    return `<section class="cartao"><h2>🐟 Peixes alojados</h2>
+      <p class="suave">Anote quando os peixes foram alojados e quantos, para acompanhar os dias e as perdas.</p>
+      <button data-novo="povoamentos">Anotar alojamento</button></section>`;
+  }
+  const r = resumoPeixes(p);
+  return `<section class="cartao">
+    <h2>🐟 Peixes alojados<button class="pequeno sec acao" data-editar="povoamentos:${p.id}">Editar</button></h2>
+    <div class="destaque">${plural(r.dias, 'dia', 'dias')} <small>de alojamento</small></div>
+    <div class="numeros">
+      <div><b>${fmtData(p.data)}</b><span>alojados${p.especie ? ` · ${esc(p.especie)}` : ''}</span></div>
+      <div><b>${fmtNum(r.vivos, 0)}</b><span>peixes (entraram ${fmtNum(p.quantidade, 0)}${r.mortos ? `, ${fmtNum(r.mortos, 0)} morto${r.mortos > 1 ? 's' : ''}` : ''})</span></div>
+    </div>
+    ${tem(p.peso) ? `<div class="suave">Peso médio na entrada: ${fmtNum(p.peso)} g</div>` : ''}
+  </section>`;
+}
+
 function graficoPh(meds) {
   const pts = meds.filter((m) => m.ph !== '' && m.ph !== undefined).slice(0, 30).reverse();
   if (pts.length < 2) return '<p class="suave">O gráfico do pH aparece a partir de 2 medições.</p>';
@@ -752,9 +907,10 @@ const comObs = (r, ...partes) => juntar(...partes, r.obs ? esc(r.obs) : '');
 const TELAS = {
   inicio: { titulo: 'Sítio', render: telaInicio },
   chiqueiro: { titulo: 'Chiqueiro', render: telaChiqueiro },
+  planta: { titulo: 'Planta do chiqueiro', render: telaPlanta, aba: 'chiqueiro' },
   acude: { titulo: 'Açude', render: telaAcude },
   piscina: { titulo: 'Piscina', render: telaPiscina },
-  trabalho: { titulo: 'Diário de trabalho', render: telaTrabalho },
+  trabalho: { titulo: 'Trabalho', render: telaTrabalho },
   mais: { titulo: 'Configurações e backup', render: telaMais },
 };
 
@@ -780,28 +936,43 @@ function telaInicio() {
 
   const trat = tratadorAtual();
   const tratTxt = trat ? `<div class="suave">Tratador: ${fmtNum(trat.kgDia, 2)} kg/dia · ${trat.horarios.join(', ')}</div>` : '';
+  const est = estoqueRacaoPeixes();
+  const racaoPeixesTxt = est && est.temTratador && est.estoque >= 0
+    ? `<div class="${est.diasRestantes !== null && est.diasRestantes < 7 ? 'alerta' : 'suave'}">Ração: ~${fmtNum(est.estoque, 0)} kg em estoque${est.diasRestantes !== null ? ` (uns ${plural(Math.floor(est.diasRestantes), 'dia', 'dias')})` : ''}</div>`
+    : '';
 
   const p = ultimo('piscina');
   const pisc = p
     ? `<div class="destaque">${plural(difDias(p.data, hoje()), 'dia', 'dias')} <small>desde a última limpeza</small></div><div class="suave">${fmtData(p.data)}${p.servicos?.length ? ' · ' + esc(p.servicos.join(', ')) : ''}</div>`
     : '<div class="suave">Nenhuma limpeza anotada ainda.</div>';
 
-  const trabs = ordenar(db.trabalhos).slice(0, 3);
-  const trab = trabs.length
-    ? `<ul class="lista">${trabs.map((t) => `<li data-editar="trabalhos:${t.id}"><div><div class="p">${esc(t.descricao)}</div><div class="s">${juntar(esc(t.area), esc(t.quem))}</div></div><div class="d">${fmtData(t.data)}</div></li>`).join('')}</ul>`
-    : '<div class="suave">Nenhum trabalho anotado ainda.</div>';
+  const pov = povoamentoAtual();
+  const peixesTxt = pov ? `<div class="suave">${textoPeixes(pov)}</div>` : '';
+
+  const h = hoje();
+  const deHoje = tarefasDoDia(h);
+  const atrasadas = tarefasAtrasadas();
+  const trab = (deHoje.length ? listaTarefas(deHoje) : '<div class="suave">Nenhuma tarefa para hoje.</div>')
+    + (atrasadas.length ? `<a class="atencao" href="#trabalho" style="display:block;text-decoration:none">${plural(atrasadas.length, 'tarefa atrasada', 'tarefas atrasadas')} de dias anteriores.</a>` : '');
+
+  const rapidos = [
+    abaLigada('acude') && '<button data-novo="medicoes">💧 Medir água</button>',
+    abaLigada('chiqueiro') && '<button data-novo="racao">🌽 Ração porcos</button>',
+    abaLigada('acude') && '<button data-novo="racao_peixes">🐟 Ração peixes</button>',
+    abaLigada('trabalho') && '<button data-novo="trabalhos">📝 Nova tarefa</button>',
+    abaLigada('piscina') && '<button data-novo="piscina">🧽 Limpeza piscina</button>',
+  ].filter(Boolean);
+
+  const cartoes = [
+    abaLigada('chiqueiro') && `<a class="cartao" href="#chiqueiro"><h2>🐷 Chiqueiro</h2>${chiq}</a>`,
+    abaLigada('acude') && `<a class="cartao" href="#acude"><h2>🐟 Açude</h2>${acude}${peixesTxt}${tratTxt}${racaoPeixesTxt}</a>`,
+    abaLigada('piscina') && `<a class="cartao" href="#piscina"><h2>🏊 Piscina</h2>${pisc}</a>`,
+    abaLigada('trabalho') && `<section class="cartao"><h2>📅 Tarefas de hoje<a class="acao suave" href="#trabalho">calendário</a></h2>${trab}</section>`,
+  ].filter(Boolean);
 
   return `
-    <div class="rapidos">
-      <button data-novo="medicoes">💧 Medir água</button>
-      <button data-novo="racao">🌽 Ração recebida</button>
-      <button data-novo="trabalhos">📝 Trabalho do dia</button>
-      <button data-novo="piscina">🧽 Limpeza piscina</button>
-    </div>
-    <a class="cartao" href="#chiqueiro"><h2>🐷 Chiqueiro</h2>${chiq}</a>
-    <a class="cartao" href="#acude"><h2>🐟 Açude</h2>${acude}${tratTxt}</a>
-    <a class="cartao" href="#piscina"><h2>🏊 Piscina</h2>${pisc}</a>
-    <section class="cartao"><h2>🛠️ Últimos trabalhos<a class="acao suave" href="#trabalho">ver todos</a></h2>${trab}</section>
+    ${rapidos.length ? `<div class="rapidos">${rapidos.join('')}</div>` : ''}
+    ${cartoes.join('') || '<a class="cartao atencao" href="#mais">Todas as abas estão desligadas. Toque aqui para escolher quais usar.</a>'}
     ${db.config.nome ? '' : '<a class="cartao atencao" href="#mais">Toque aqui e coloque seu nome, para saber quem anotou cada coisa.</a>'}`;
 }
 
@@ -823,7 +994,6 @@ function telaChiqueiro() {
       ${regulagemAtual() ? `<div>${textoRegulagem()}</div>` : ''}
       ${r.ultimaVacina ? `<div class="suave">Última vacina: ${esc(r.ultimaVacina.vacina)} em ${fmtData(r.ultimaVacina.data)}</div>` : ''}
       ${lotesAtivos().length > 1 ? `<div class="atencao">Há ${lotesAtivos().length} lotes sem data de carregamento. Os registros novos vão para o mais recente.</div>` : ''}
-      <div class="linha-botoes"><button class="sec" data-encerrar="${l.id}">Carregou (encerrar lote)</button></div>
     </section>`;
   } else {
     topo = `<section class="cartao"><h2>Nenhum lote ativo</h2>
@@ -891,7 +1061,8 @@ function telaAcude() {
     ${graficoPh(a.meds)}
   </section>`;
 
-  return topo
+  return cartaoPeixes()
+    + topo
     + cartaoTratador()
     + secao('📋 Medições', 'medicoes', db.medicoes, (r) => ({
       p: resumoMedicao(r) || 'Medição',
@@ -906,6 +1077,10 @@ function telaAcude() {
         d: `${periodo}${p.futura ? '' : `<br>${fmtNum(p.kgTotal, 1)} kg`}`,
       };
     }, { botao: '+ Mudar' })
+    + secao('🌾 Ração dos peixes recebida', 'racao_peixes', db.racao_peixes, (r) => ({
+      p: `${fmtNum(r.kg)} kg${r.tipo ? ` <span class="suave">· ${esc(r.tipo)}</span>` : ''}`,
+      s: comObs(r, tem(r.valor) ? `R$ ${fmtNum(r.valor, 2)}` : ''),
+    }), { topo: totaisRacaoPeixes() })
     + secao('✝ Peixes mortos', 'peixes_mortos', db.peixes_mortos, (r) => {
       // medição da água do mesmo dia, para ajudar a entender a causa
       const med = ordenar(db.medicoes).find((m) => m.data_hora.slice(0, 10) === r.data);
@@ -913,7 +1088,33 @@ function telaAcude() {
         p: `${plural(Number(r.quantidade) || 0, 'peixe', 'peixes')}${r.especie ? ` · ${esc(r.especie)}` : ''}${r.tamanho && r.tamanho !== '—' ? ` (${esc(r.tamanho.toLowerCase())})` : ''}`,
         s: juntar(r.causa ? esc(r.causa) : '', r.obs ? esc(r.obs) : '', med ? `água no dia: ${resumoMedicao(med)}` : ''),
       };
-    }, { topo: totaisPeixesMortos() });
+    }, { topo: totaisPeixesMortos() })
+    + secao('📦 Alojamentos de peixes', 'povoamentos', db.povoamentos, (r) => ({
+      p: `${plural(Number(r.quantidade) || 0, 'peixe', 'peixes')}${r.especie ? ` · ${esc(r.especie)}` : ''}`,
+      s: comObs(r, tem(r.peso) ? `${fmtNum(r.peso)} g na entrada` : ''),
+    }), { botao: '+ Alojar' });
+}
+
+function totaisRacaoPeixes() {
+  const e = estoqueRacaoPeixes();
+  if (!e) return '';
+  const mes = hoje().slice(0, 7);
+  const doMes = db.racao_peixes.filter((r) => r.data.startsWith(mes));
+  const gasto = soma(db.racao_peixes, 'valor');
+  let estoque = '';
+  if (e.temTratador) {
+    estoque = e.estoque >= 0
+      ? `<div><b>${fmtNum(e.estoque, 0)} kg</b><span>estoque estimado${e.diasRestantes !== null ? ` (dá para uns ${plural(Math.floor(e.diasRestantes), 'dia', 'dias')})` : ''}</span></div>`
+      : '';
+  }
+  return `<div class="numeros">
+    <div><b>${fmtNum(soma(doMes, 'kg'), 0)} kg</b><span>recebidos este mês</span></div>
+    <div><b>${fmtNum(e.recebido, 0)} kg</b><span>no total (${plural(db.racao_peixes.length, 'entrega', 'entregas')})${gasto > 0 ? ` · R$ ${fmtNum(gasto, 2)}` : ''}</span></div>
+    ${estoque}
+  </div>
+  ${e.temTratador ? `<div class="suave">Estoque = recebido − ${fmtNum(e.jogado, 0)} kg que o tratador jogou desde ${fmtData(e.primeira)}.</div>` : ''}
+  ${e.temTratador && e.estoque < 0 ? `<div class="atencao">O tratador jogou mais do que foi anotado de recebido. Confira se falta anotar alguma entrega ou se a programação do tratador está certa.</div>` : ''}
+  ${e.diasRestantes !== null && e.diasRestantes < 7 ? `<div class="alerta">Ração dos peixes acabando: dá para uns ${plural(Math.floor(e.diasRestantes), 'dia', 'dias')}.</div>` : ''}`;
 }
 
 function totaisPeixesMortos() {
@@ -963,29 +1164,66 @@ function telaPiscina() {
   }), { botao: '+ Limpeza' });
 }
 
-let filtroArea = '';
+/* ---------- aba Trabalho: calendário + tarefas do dia ---------- */
+
+let diaSel = hoje();             // dia escolhido no calendário
+let mesCal = hoje().slice(0, 7); // mês mostrado no calendário (AAAA-MM)
+
+// registros antigos (do diário de trabalho) não têm "feita": eram coisas já feitas
+const tarefaFeita = (t) => t.feita !== false;
+const porOrdemDeCriacao = (a, b) => (a.criado_em || '').localeCompare(b.criado_em || '');
+const tarefasDoDia = (dia) => db.trabalhos.filter((t) => t.data === dia)
+  .sort((a, b) => tarefaFeita(a) - tarefaFeita(b) || porOrdemDeCriacao(a, b));
+const tarefasAtrasadas = () => db.trabalhos.filter((t) => !tarefaFeita(t) && t.data < hoje())
+  .sort((a, b) => a.data.localeCompare(b.data) || porOrdemDeCriacao(a, b));
+
+function listaTarefas(tarefas, { comData = false } = {}) {
+  return `<ul class="lista tarefas">${tarefas.map((t) => `<li class="${tarefaFeita(t) ? 'feita' : ''}">
+      <input type="checkbox" data-feita="${t.id}"${tarefaFeita(t) ? ' checked' : ''} aria-label="Marcar como feita">
+      <div data-editar="trabalhos:${t.id}"><div class="p">${esc(t.descricao)}</div>${juntar(comData ? fmtData(t.data) : '', esc(t.quem)) ? `<div class="s">${juntar(comData ? fmtData(t.data) : '', esc(t.quem))}</div>` : ''}</div>
+    </li>`).join('')}</ul>`;
+}
+
+function calendario() {
+  const [y, m] = mesCal.split('-').map(Number);
+  const vazios = new Date(y, m - 1, 1).getDay(); // 0 = domingo
+  const diasNoMes = new Date(y, m, 0).getDate();
+  const nomeMes = new Date(y, m - 1, 1).toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' });
+  const h = hoje();
+  const celulas = Array.from({ length: vazios }, () => '<span></span>');
+  for (let d = 1; d <= diasNoMes; d++) {
+    const dia = `${mesCal}-${pad(d)}`;
+    const ts = db.trabalhos.filter((t) => t.data === dia);
+    const pend = ts.filter((t) => !tarefaFeita(t)).length;
+    const marca = !ts.length ? '' : pend ? (dia < h ? ' atrasada' : ' pendente') : ' tudo-feito';
+    celulas.push(`<button class="dia${dia === h ? ' hoje' : ''}${dia === diaSel ? ' sel' : ''}${marca}" data-dia="${dia}"
+      aria-label="${fmtData(dia)}${ts.length ? `, ${plural(ts.length, 'tarefa', 'tarefas')}` : ''}">${d}</button>`);
+  }
+  return `<section class="cartao calendario">
+    <div class="cal-topo">
+      <button class="sec pequeno" data-mes="-1" aria-label="Mês anterior">◀</button>
+      <b>${nomeMes.charAt(0).toUpperCase() + nomeMes.slice(1)}</b>
+      <button class="sec pequeno" data-mes="1" aria-label="Próximo mês">▶</button>
+    </div>
+    <div class="cal-grade">${['D', 'S', 'T', 'Q', 'Q', 'S', 'S'].map((s) => `<span class="cal-sem">${s}</span>`).join('')}${celulas.join('')}</div>
+    <div class="cal-legenda suave"><span class="ponto pendente"></span>a fazer <span class="ponto atrasada"></span>atrasada <span class="ponto tudo-feito"></span>tudo feito
+      ${diaSel !== h || mesCal !== h.slice(0, 7) ? '<button class="sec pequeno" data-dia="hoje">Hoje</button>' : ''}</div>
+  </section>`;
+}
 
 function telaTrabalho() {
-  const mes = hoje().slice(0, 7);
-  const lista = db.trabalhos.filter((t) => !filtroArea || t.area === filtroArea);
-  const doMes = lista.filter((t) => t.data.startsWith(mes));
-  return `<div class="filtro">
-      <select id="filtro-area" aria-label="Filtrar por área">
-        <option value="">Todas as áreas</option>
-        ${AREAS.map((a) => `<option${a === filtroArea ? ' selected' : ''}>${a}</option>`).join('')}
-      </select>
-    </div>
-    <section class="cartao"><h2>Este mês${filtroArea ? ` · ${esc(filtroArea)}` : ''}</h2>
-      <div class="numeros">
-        <div><b>${doMes.length}</b><span>trabalhos anotados</span></div>
-        <div><b>${fmtNum(soma(doMes, 'horas'))} h</b><span>trabalhadas</span></div>
-        <div><b>R$ ${fmtNum(soma(doMes, 'gasto'), 2)}</b><span>de gastos</span></div>
-      </div>
+  const h = hoje();
+  const tarefas = tarefasDoDia(diaSel);
+  const feitas = tarefas.filter(tarefaFeita).length;
+  const nomeDia = diaSel === h ? 'hoje' : diaSel === somarDias(h, 1) ? 'amanhã' : diaSel === somarDias(h, -1) ? 'ontem'
+    : paraData(diaSel).toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' });
+  const atrasadas = diaSel === h ? tarefasAtrasadas() : [];
+  return calendario()
+    + `<section class="cartao">
+      <h2>📝 Tarefas de ${esc(nomeDia)}<button class="pequeno acao" data-novo="trabalhos" data-pre='${esc(JSON.stringify({ data: diaSel }))}'>+ Tarefa</button></h2>
+      ${tarefas.length ? listaTarefas(tarefas) + `<div class="suave">${feitas} de ${tarefas.length} feitas</div>` : '<div class="suave">Nenhuma tarefa para este dia. Toque em "+ Tarefa" para adicionar.</div>'}
     </section>`
-    + secao('📝 Trabalhos', 'trabalhos', lista, (r) => ({
-      p: esc(r.descricao),
-      s: juntar(esc(r.area), esc(r.quem), r.horas ? `${fmtNum(r.horas)} h` : '', r.gasto ? `R$ ${fmtNum(r.gasto, 2)}` : ''),
-    }), { pre: filtroArea ? { area: filtroArea } : undefined });
+    + (atrasadas.length ? `<section class="cartao"><h2>⏰ Atrasadas</h2>${listaTarefas(atrasadas, { comData: true })}</section>` : '');
 }
 
 function telaMais() {
@@ -993,6 +1231,10 @@ function telaMais() {
   const total = COLECOES.reduce((t, k) => t + db[k].length, 0);
   return `<section class="cartao"><h2>👤 Quem está usando este celular</h2>
       <label class="campo">Seu nome<input id="cfg-nome" value="${esc(c.nome)}" autocomplete="name" placeholder="Ex.: Djeison"></label>
+    </section>
+    <section class="cartao"><h2>🗂️ Abas do app</h2>
+      <p class="suave">Desmarque o que vocês não usam: a aba some da barra de baixo e da tela inicial. Os dados anotados continuam guardados.</p>
+      <div class="opcoes">${ABAS.map((a) => `<label><input type="checkbox" data-cfg-aba="${a.k}"${abaLigada(a.k) ? ' checked' : ''}>${a.i} ${a.l}</label>`).join('')}</div>
     </section>
     <section class="cartao"><h2>⚙️ Ajustes</h2>
       <label class="campo">Dias previstos de lote (padrão)<input id="cfg-diasLote" inputmode="numeric" value="${c.diasLote}"></label>
@@ -1060,16 +1302,17 @@ function baixarCsv(col) {
   const campos = FORMS[col].campos.map((c) => c.k);
   const extras = ['criado_por', 'criado_em'];
   if (FORMS[col].lote) extras.unshift('lote');
+  if (col === 'trabalhos') extras.unshift('feita');
   const cab = [...FORMS[col].campos.map((c) => c.l), ...extras];
   const nomeLote = (id) => db.lotes.find((l) => l.id === id)?.nome || '';
-  const valor = (r, k) => (k === 'baia' ? nomeBaia(r[k]) : r[k]);
+  const valor = (r, k) => (k === 'baia' ? nomeBaia(r[k]) : k === 'feita' ? (tarefaFeita(r) ? 'sim' : 'não') : r[k]);
   const cel = (v) => {
     if (Array.isArray(v)) v = v.join(', ');
     if (typeof v === 'number') v = String(v).replace('.', ',');
     const s = String(v ?? '');
     return /[";\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   };
-  const linhas = regs.map((r) => [...campos.map((k) => valor(r, k)), ...extras.map((k) => (k === 'lote' ? nomeLote(r.lote_id) : r[k]))].map(cel).join(';'));
+  const linhas = regs.map((r) => [...campos.map((k) => valor(r, k)), ...extras.map((k) => (k === 'lote' ? nomeLote(r.lote_id) : valor(r, k)))].map(cel).join(';'));
   // BOM + ";" para o Excel em português abrir certinho
   baixar(`sitio-${col}-${hoje()}.csv`, '﻿' + [cab.map(cel).join(';'), ...linhas].join('\r\n'), 'text/csv');
 }
@@ -1108,24 +1351,137 @@ function avisar(txt) {
   avisoTimer = setTimeout(() => el.classList.remove('on'), 2600);
 }
 
-const telaAtual = () => (TELAS[location.hash.slice(1)] ? location.hash.slice(1) : 'inicio');
+const telaAtual = () => {
+  const h = location.hash.slice(1);
+  // aba desligada em ⚙️ volta para o Início
+  const aba = TELAS[h]?.aba || h; // a planta faz parte da aba Chiqueiro
+  return TELAS[h] && (!ABAS.some((a) => a.k === aba) || abaLigada(aba)) ? h : 'inicio';
+};
 
 function render() {
+  const intro = !db.config.introFeita;
+  document.body.classList.toggle('intro-ativa', intro);
+  if (intro) {
+    document.getElementById('titulo').textContent = 'Sítio';
+    document.getElementById('tela').innerHTML = telaIntro();
+    atualizarIntro();
+    return;
+  }
   const nome = telaAtual();
   const t = TELAS[nome];
   document.getElementById('titulo').textContent = t.titulo;
   document.getElementById('tela').innerHTML = t.render();
-  document.querySelectorAll('.abas a').forEach((a) => a.classList.toggle('ativa', a.dataset.aba === nome));
+  const abas = document.querySelectorAll('.abas a');
+  abas.forEach((a) => {
+    a.classList.toggle('ativa', a.dataset.aba === (t.aba || nome));
+    a.hidden = ABAS.some((x) => x.k === a.dataset.aba) && !abaLigada(a.dataset.aba);
+  });
+  document.querySelector('.abas').style.gridTemplateColumns = `repeat(${[...abas].filter((a) => !a.hidden).length}, 1fr)`;
+}
+
+/* ---------- introdução (primeiro uso) ---------- */
+
+function telaIntro() {
+  return `<section class="cartao" id="intro">
+    <h2>👋 Bem-vindo ao Sítio app</h2>
+    <p>Aqui vocês anotam o dia a dia do sítio. Os dados ficam guardados neste celular.</p>
+    <label class="campo">Seu nome<input id="intro-nome" autocomplete="name" placeholder="Ex.: Djeison" value="${esc(db.config.nome)}"></label>
+    <fieldset class="campo"><legend>O que vocês vão usar?</legend><div class="opcoes">
+      ${ABAS.map((a) => `<label><input type="checkbox" name="intro-aba" value="${a.k}" checked>${a.i} ${a.l}</label>`).join('')}
+    </div></fieldset>
+    <fieldset class="campo" id="intro-chiqueiro"><legend>🐷 Lote do chiqueiro</legend>
+      <label class="campo">Dia que os porcos foram alojados <span class="req">*</span><input type="date" id="intro-porcos-data" value="${hoje()}"></label>
+      <label class="campo">Quantos porcos <span class="req">*</span><input id="intro-porcos-qtd" inputmode="numeric" autocomplete="off" placeholder="Ex.: 500"></label>
+    </fieldset>
+    <fieldset class="campo" id="intro-acude"><legend>🐟 Peixes do açude</legend>
+      <label class="campo">Dia que os peixes foram alojados <span class="req">*</span><input type="date" id="intro-peixes-data" value="${hoje()}"></label>
+      <label class="campo">Quantos peixes <span class="req">*</span><input id="intro-peixes-qtd" inputmode="numeric" autocomplete="off" placeholder="Ex.: 2000"></label>
+      <label class="campo">Espécie<input id="intro-peixes-especie" autocomplete="off" placeholder="Ex.: tilápia"></label>
+    </fieldset>
+    <button data-intro-comecar style="width:100%">Começar</button>
+    <p class="suave" style="text-align:center">Dá para ligar ou desligar as abas depois em ⚙️.</p>
+  </section>`;
+}
+
+const abasEscolhidas = () => [...document.querySelectorAll('input[name="intro-aba"]:checked')].map((i) => i.value);
+
+/** Mostra os dados do lote / dos peixes só se a aba foi escolhida. */
+function atualizarIntro() {
+  const escolhidas = abasEscolhidas();
+  const c = document.getElementById('intro-chiqueiro');
+  const a = document.getElementById('intro-acude');
+  if (c) c.hidden = !escolhidas.includes('chiqueiro');
+  if (a) a.hidden = !escolhidas.includes('acude');
+}
+
+function concluirIntro() {
+  const abas = abasEscolhidas();
+  const val = (id) => document.getElementById(id).value.trim();
+  const erro = (id, txt) => { const el = document.getElementById(id); el.classList.add('erro'); el.focus(); avisar(txt); };
+  document.querySelectorAll('#intro .erro').forEach((el) => el.classList.remove('erro'));
+  if (!abas.length) { avisar('Escolha pelo menos uma parte para usar.'); return; }
+  const qtd = (id) => { const n = lerNumero(val(id)); return Number.isInteger(n) && n > 0 ? n : null; };
+  let porcos = null;
+  let peixes = null;
+  if (abas.includes('chiqueiro')) {
+    if (!val('intro-porcos-data')) return erro('intro-porcos-data', 'Escolha o dia que os porcos foram alojados.');
+    porcos = qtd('intro-porcos-qtd');
+    if (!porcos) return erro('intro-porcos-qtd', 'Diga quantos porcos foram alojados.');
+  }
+  if (abas.includes('acude')) {
+    if (!val('intro-peixes-data')) return erro('intro-peixes-data', 'Escolha o dia que os peixes foram alojados.');
+    peixes = qtd('intro-peixes-qtd');
+    if (!peixes) return erro('intro-peixes-qtd', 'Diga quantos peixes foram alojados.');
+  }
+  db.config.nome = val('intro-nome');
+  db.config.abas = Object.fromEntries(ABAS.map((a) => [a.k, abas.includes(a.k)]));
+  if (porcos) {
+    inserir('lotes', { nome: `Lote ${db.lotes.length + 1}`, data_entrada: val('intro-porcos-data'), quantidade: porcos, dias_previstos: db.config.diasLote, obs: '' });
+  }
+  if (peixes) {
+    inserir('povoamentos', { data: val('intro-peixes-data'), quantidade: peixes, especie: val('intro-peixes-especie'), obs: '' });
+  }
+  db.config.introFeita = true;
+  salvar();
+  location.hash = '#inicio';
+  render();
+  avisar('Tudo pronto ✔');
 }
 
 document.addEventListener('click', (e) => {
   if (ignorarClique || e.target.closest('.alca')) return; // terminou de arrastar uma alça
-  const el = e.target.closest('[data-novo],[data-editar],[data-expandir],[data-encerrar],[data-backup],[data-restaurar],[data-csv],[data-salvar-config],[data-nova-baia],[data-modo-tamanho]');
+  const el = e.target.closest('[data-novo],[data-editar],[data-expandir],[data-backup],[data-restaurar],[data-csv],[data-salvar-config],[data-nova-baia],[data-novo-espaco],[data-modo-tamanho],[data-feita],[data-dia],[data-mes],[data-intro-comecar]');
   if (!el) return;
   const d = el.dataset;
 
+  if (d.feita) {
+    const t = db.trabalhos.find((x) => x.id === d.feita);
+    if (t) { atualizar('trabalhos', t.id, { feita: el.checked }); render(); }
+    return;
+  }
+  if (d.dia) {
+    diaSel = d.dia === 'hoje' ? hoje() : d.dia;
+    mesCal = diaSel.slice(0, 7);
+    render();
+    return;
+  }
+  if (d.mes) {
+    const [y, m] = mesCal.split('-').map(Number);
+    mesCal = isoDia(new Date(y, m - 1 + Number(d.mes), 1)).slice(0, 7);
+    render();
+    return;
+  }
+  if ('introComecar' in d) {
+    concluirIntro();
+    return;
+  }
+
   if (d.novaBaia) {
-    abrirForm('baias', null, { lado: d.novaBaia, ordem: proximaOrdem(d.novaBaia) });
+    abrirForm('baias', null, { tipo: 'Baia', lado: d.novaBaia, ordem: proximaOrdem(d.novaBaia) });
+    return;
+  }
+  if (d.novoEspaco) {
+    abrirForm('baias', null, { tipo: 'Escritório', lado: d.novoEspaco, ordem: proximaOrdem(d.novoEspaco), _titulo: 'Espaço do chiqueiro' });
     return;
   }
   if ('modoTamanho' in d) {
@@ -1146,9 +1502,6 @@ document.addEventListener('click', (e) => {
   } else if (d.expandir) {
     expandido.has(d.expandir) ? expandido.delete(d.expandir) : expandido.add(d.expandir);
     render();
-  } else if (d.encerrar) {
-    const lote = db.lotes.find((l) => l.id === d.encerrar);
-    abrirForm('lotes', { ...lote, data_carregamento: lote.data_carregamento || hoje() });
   } else if ('backup' in d) {
     baixarBackup();
   } else if ('restaurar' in d) {
@@ -1161,7 +1514,13 @@ document.addEventListener('click', (e) => {
 });
 
 document.addEventListener('change', (e) => {
-  if (e.target.id === 'filtro-area') { filtroArea = e.target.value; render(); }
+  const aba = e.target.dataset?.cfgAba;
+  if (aba) {
+    db.config.abas = { ...db.config.abas, [aba]: e.target.checked };
+    salvar();
+    render();
+  }
+  if (e.target.closest?.('#intro')) atualizarIntro();
   if (e.target.id === 'arq-backup' && e.target.files[0]) restaurarBackup(e.target.files[0]);
 });
 

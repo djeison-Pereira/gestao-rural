@@ -67,23 +67,40 @@ registros.
 | quantidade | inteiro | |
 | descricao | texto | |
 
-### `baias`
+### `baias` (baias e outros espaços da planta)
 | campo | tipo | observação |
 |---|---|---|
-| numero | inteiro | único |
-| lado | `A` / `B` | lado de cima / de baixo do corredor |
-| ordem | inteiro | posição dentro do lado |
-| largura | decimal | metros, ao longo do corredor |
-| comprimento | decimal | metros, o fundo |
+| tipo | lista | Baia, Escritório, Corredor vazio, Carregador, Outro; sem tipo = Baia |
+| nome | texto | só para os espaços que não são baia (ex.: "depósito") |
+| numero | inteiro | só baia; único entre as baias |
+| lado | `A` / `B` | lado esquerdo / direito do corredor |
+| ordem | inteiro | posição dentro do lado, de cima para baixo |
+| largura | decimal | metros, ao longo do corredor (altura no desenho) |
+| comprimento | decimal | metros, o fundo (largura no desenho) |
 | porcos | inteiro | última contagem |
 | contagem_em | data/hora | quando contou; mortes registradas depois são descontadas |
 | sexo | lista | Machos, Fêmeas, Misto, — |
 | com_pequenos / com_grandes | inteiro | comedouros tipo funil |
 | obs | texto | |
 
+Porcos, sexo e comedouros só valem para baia. A planta é desenhada na vertical (o chiqueiro tem
+uns 100 m), dentro de uma caixa que rola, e mostra quantos metros estão desenhados em cada lado.
+
 `ocorrencia_chiqueiro` ganha o campo `baia` (id da baia, opcional).
 
 ## Açude
+
+### `povoamentos` (peixes alojados)
+| campo | tipo | observação |
+|---|---|---|
+| data | data | dia que foram alojados |
+| quantidade | inteiro | |
+| especie | texto | opcional |
+| peso | decimal | peso médio na entrada (g), opcional |
+| obs | texto | |
+
+Vale o alojamento mais recente: **dias de alojamento** = hoje − data; **peixes** = quantidade −
+peixes mortos anotados a partir da data.
 
 ### `peixes_mortos`
 | campo | tipo |
@@ -123,6 +140,19 @@ Calculados: kg por vez = segundos × vazão ÷ 1000; kg por dia = kg por vez × 
 total jogado = nº de acionamentos no período × kg por vez (no dia de hoje, contam só os
 horários que já passaram).
 
+### `racao_peixes` (ração dos peixes recebida)
+| campo | tipo | observação |
+|---|---|---|
+| data | data | dia que chegou |
+| kg | decimal | |
+| tipo | texto | ex.: "extrusada 32% proteína, 4 a 6 mm"; lembra o último |
+| valor | decimal | R$, opcional |
+| obs | texto | |
+
+Calculados: total recebido no mês e no geral (e valor gasto); **estoque estimado** = total
+recebido − o que o tratador jogou desde a primeira entrega; **dias de ração** = estoque ÷ kg
+por dia da programação atual. Alerta quando sobra para menos de 7 dias.
+
 ### `configuracao_faixas`
 Faixa ideal de cada medição para destacar no gráfico e gerar alerta (editável em ⚙️):
 pH 6,5 a 8,5 · oxigênio mínimo 4 mg/L · amônia máxima 1 mg/L.
@@ -139,14 +169,22 @@ pH 6,5 a 8,5 · oxigênio mínimo 4 mg/L · amônia máxima 1 mg/L.
 | cloro_medido | decimal | opcional |
 | observacoes | texto | |
 
-## Diário de trabalho
+## Trabalho (tarefas)
 
-### `trabalho`
+### `trabalhos`
 | campo | tipo | observação |
 |---|---|---|
-| data | data | |
-| area | enum | chiqueiro, açude, piscina, cerca, roça, manutenção, outro |
-| descricao | texto | |
-| quem | texto | |
-| horas | decimal | opcional |
-| gasto_reais | decimal | opcional |
+| descricao | texto | o que fazer |
+| data | data | para que dia |
+| feita | booleano | sem o campo = feita (registros do antigo diário de trabalho) |
+
+Registros antigos ainda podem ter `area`, `quem`, `horas` e `gasto`; continuam guardados, mas a
+tela não pede mais esses campos.
+
+## Configuração (`config`)
+| campo | observação |
+|---|---|
+| nome | quem usa este celular (vai em `criado_por`) |
+| abas | `{ chiqueiro, acude, piscina, trabalho }`: true = aba ligada |
+| introFeita | já passou pela introdução; quem já tinha dados é marcado como feito |
+| diasLote, phMin, phMax, o2Min, amoniaMax, diasSemMedir | ajustes |

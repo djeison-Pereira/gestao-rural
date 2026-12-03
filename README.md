@@ -22,18 +22,25 @@ ração, vacinas, veneno para rato etc.
   no histórico até a próxima mudança.
 - **Vacinação**: data, vacina, dose, observações.
 - **Veneno para rato**: data, local onde foi posto, produto.
-- **Baias (planta interativa)**: corredor no meio e baias dos dois lados. Cada baia tem
-  número, largura e fundo (ajustáveis arrastando a borda), quantos porcos, sexo e quantos
+- **Planta do chiqueiro (interativa)**: na aba Chiqueiro aparece só o resumo (porcos, baias,
+  comedouros); tocando nele abre a planta numa tela própria, desenhada na vertical, com rolagem
+  (o chiqueiro tem uns 100 m): corredor no meio, de cima a baixo, e espaços dos dois lados. Além das baias dá
+  para pôr escritório, corredor vazio, carregador ou outro espaço. Cada espaço tem comprimento
+  e fundo (ajustáveis arrastando a borda); cada baia tem número, quantos porcos, sexo e quantos
   comedouros pequenos e grandes. Mortes registradas na baia são descontadas da contagem.
 - **Mortalidade / ocorrências**: data, quantidade, baia, causa provável.
 - **Histórico de lotes**: lotes anteriores com resumo (duração, animais, ração total).
 
 ### 2. Açude
+- **Peixes alojados**: dia que foram alojados, quantos, espécie; o app mostra os dias de
+  alojamento e quantos peixes restam, descontando os mortos anotados.
 - **Medições da água**: data e hora, pH, oxigênio e amônia (feitas juntas, com o aparelho
   eletrônico); temperatura e transparência opcionais.
 - **Tratador automático**: anota a programação (horários que liga, segundos ligado, gramas
   por segundo do motor). O app calcula a ração por vez, por dia e o total jogado; cada
   programação fica no histórico até ser trocada.
+- **Ração dos peixes recebida**: dia que chegou, kg, tipo, valor pago. O app soma o recebido
+  e, descontando o que o tratador jogou, estima quanto tem em estoque e para quantos dias dá.
 - **Peixes mortos**: data, quantidade, espécie, tamanho e causa provável, com a medição da
   água do mesmo dia ao lado.
 - **Gráfico do pH** (e das outras medições) ao longo do tempo, com faixa ideal destacada.
@@ -44,16 +51,26 @@ ração, vacinas, veneno para rato etc.
   quantidades.
 - **Dias desde a última limpeza** na tela inicial.
 
-### 4. Diário de trabalho
-- **O que foi feito em cada dia**: data, descrição, quem fez, área (chiqueiro, açude,
-  piscina, cerca, roça, manutenção...), horas trabalhadas, gastos.
-- Busca e filtro por área e por período.
+### 4. Trabalho (tarefas)
+- **Calendário do mês**: cada dia mostra um ponto se tem tarefa (laranja: a fazer, vermelho:
+  atrasada, verde: tudo feito). Tocar num dia mostra as tarefas dele.
+- **Tarefas do dia**: marcar como feita; "+ Tarefa" pede o que fazer e para que dia.
+- Em "hoje" aparecem também as tarefas atrasadas de dias anteriores.
+
+## Primeiro uso e abas
+- Na primeira vez o app faz uma **introdução**: pede o nome e quais partes vão usar
+  (Chiqueiro, Açude, Piscina, Trabalho). Escolhendo Chiqueiro, pede o dia que os porcos foram
+  alojados e quantos (vira o primeiro lote); escolhendo Açude, o dia que os peixes foram
+  alojados e quantos.
+- Em ⚙️ → **Abas do app** dá para ligar e desligar cada aba depois. Aba desligada some da
+  barra de baixo e da tela inicial; os dados continuam guardados.
 
 ## Tela inicial (resumo)
 - Chiqueiro: lote com **X dias**, faltam **Y dias** para carregar.
-- Açude: último pH (e quando foi medido).
+- Açude: último pH (e quando foi medido), peixes e dias de alojamento.
 - Piscina: última limpeza há **Z dias**.
-- Botões rápidos: "Anotar pH", "Anotar ração", "Anotar trabalho do dia".
+- Tarefas de hoje (dá para marcar como feita ali mesmo).
+- Botões rápidos só das abas ligadas.
 
 ## Requisitos
 - Funcionar **sem internet** (no sítio o sinal pode ser fraco) e sincronizar quando tiver.
