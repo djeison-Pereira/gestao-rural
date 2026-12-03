@@ -121,6 +121,7 @@ const soma = (lista, k) => lista.reduce((t, r) => t + (Number(r[k]) || 0), 0);
    Formulários: cada coleção descreve seus campos
    ===================================================================== */
 
+const FASES_RACAO = ['Pré-inicial', 'Inicial', 'Crescimento', 'Terminação', 'Outra'];
 const AREAS = ['Chiqueiro', 'Açude', 'Piscina', 'Cerca', 'Roça', 'Manutenção', 'Outro'];
 const SERVICOS_PISCINA = ['Aspirar', 'Escovar', 'Peneirar', 'Cloro', 'Ajuste de pH', 'Algicida', 'Clarificante', 'Retrolavagem do filtro', 'Limpar pré-filtro', 'Completar água'];
 
@@ -142,9 +143,9 @@ const FORMS = {
   },
   racao: {
     titulo: 'Ração recebida', lote: 1, campos: [
-      { k: 'data', l: 'Data', t: 'date', req: 1, def: hoje },
-      { k: 'kg', l: 'Quantidade (kg)', t: 'num', req: 1 },
-      { k: 'tipo', l: 'Tipo de ração', t: 'text', ph: 'Ex.: crescimento, terminação', lembrar: 1 },
+      { k: 'data', l: 'Dia que chegou', t: 'date', req: 1, def: hoje },
+      { k: 'kg', l: 'Quantidade (kg)', t: 'num', req: 1, ph: 'Ex.: 15000 (15 mil kg)' },
+      { k: 'tipo', l: 'Fase da ração', t: 'select', op: FASES_RACAO, lembrar: 1, def: () => FASES_RACAO[0] },
       obs,
     ],
   },
@@ -271,8 +272,10 @@ function htmlCampo(c, v) {
 function lerNumero(txt) {
   const s = String(txt).trim().replace(/\s/g, '');
   if (s === '') return '';
-  // aceita "1.234,5", "1234,5" e "1234.5"
-  const normal = s.includes(',') ? s.replace(/\./g, '').replace(',', '.') : s;
+  // aceita "1.234,5", "1234,5", "15.000" (ponto de milhar) e "7.5"
+  let normal = s;
+  if (s.includes(',')) normal = s.replace(/\./g, '').replace(',', '.');
+  else if (/^\d{1,3}(\.\d{3})+$/.test(s)) normal = s.replace(/\./g, '');
   const n = Number(normal);
   return Number.isFinite(n) ? n : NaN;
 }
@@ -540,12 +543,26 @@ const expandido = new Set();
 const LIMITE = 8;
 
 /** Lista de registros de uma coleção com botão "+ Anotar". */
-function secao(titulo, col, itens, linha, { pre, botao = '+ Anotar' } = {}) {
+/** "Total: 30.000 kg" + uma linha por fase. */
+function totaisRacao(regs) {
+  if (!regs.length) return '';
+  const porFase = {};
+  regs.forEach((r) => { porFase[r.tipo || 'Sem fase'] = (porFase[r.tipo || 'Sem fase'] || 0) + (Number(r.kg) || 0); });
+  const ordem = [...FASES_RACAO, 'Sem fase'];
+  const fases = Object.keys(porFase).sort((a, b) => (ordem.indexOf(a) + 1 || 99) - (ordem.indexOf(b) + 1 || 99));
+  return `<div class="numeros">
+    <div><b>${fmtNum(soma(regs, 'kg'), 0)} kg</b><span>total recebido (${plural(regs.length, 'entrega', 'entregas')})</span></div>
+    <div>${fases.map((f) => `<span>${esc(f)}: <b style="display:inline;font-size:1rem">${fmtNum(porFase[f], 0)} kg</b></span>`).join('<br>')}</div>
+  </div>`;
+}
+
+function secao(titulo, col, itens, linha, { pre, botao = '+ Anotar', topo = '' } = {}) {
   const todos = ordenar(itens);
   const mostrar = expandido.has(col) ? todos : todos.slice(0, LIMITE);
   const preAttr = pre ? ` data-pre='${esc(JSON.stringify(pre))}'` : '';
   return `<section class="cartao">
     <h2>${titulo}<button class="pequeno acao" data-novo="${col}"${preAttr}>${botao}</button></h2>
+    ${topo}
     <ul class="lista">
       ${mostrar.length ? mostrar.map((r) => {
         const l = linha(r);
@@ -632,7 +649,7 @@ function telaChiqueiro() {
         <div><b>${fmtData(l.data_entrada)}</b><span>entrada</span></div>
         <div><b>${fmtData(r.previsao)}</b><span>previsão de carregar</span></div>
         <div><b>${fmtNum(r.vivos, 0)}</b><span>animais (entraram ${fmtNum(l.quantidade, 0)}${r.mortes ? `, ${fmtNum(r.mortes, 0)} morte${r.mortes > 1 ? 's' : ''}` : ''})</span></div>
-        <div><b>${fmtNum(r.racaoKg, 0)} kg</b><span>ração no lote${r.vivos > 0 ? ` (${fmtNum(r.racaoPorAnimal, 1)} kg/animal)` : ''}</span></div>
+        <div><b>${fmtNum(r.racaoKg, 0)} kg</b><span>ração recebida no lote${r.vivos > 0 ? ` (${fmtNum(r.racaoPorAnimal, 1)} kg/animal)` : ''}</span></div>
       </div>
       ${regulagemAtual() ? `<div>${textoRegulagem()}</div>` : ''}
       ${r.ultimaVacina ? `<div class="suave">Última vacina: ${esc(r.ultimaVacina.vacina)} em ${fmtData(r.ultimaVacina.data)}</div>` : ''}
@@ -652,9 +669,9 @@ function telaChiqueiro() {
 
   return topo
     + secao(`🌽 Ração recebida${rotuloLote}`, 'racao', doLote('racao'), (r) => ({
-      p: `${fmtNum(r.kg)} kg`,
-      s: comObs(r, esc(r.tipo)),
-    }))
+      p: `${fmtNum(r.kg)} kg <span class="suave">· ${esc(r.tipo)}</span>`,
+      s: r.obs ? esc(r.obs) : '',
+    }), { topo: totaisRacao(doLote('racao')) })
     + secao('🎚️ Regulagem do comedouro', 'regulagem', db.regulagem, (r) => {
       const prox = fimRegulagem(r);
       const fim = prox && prox <= hoje() ? prox : null; // mudança agendada para o futuro não encerra a atual

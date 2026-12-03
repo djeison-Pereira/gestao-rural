@@ -13,7 +13,8 @@ ração, vacinas, veneno para rato etc.
 - **Dias de lote**: calculado automaticamente a partir da data de entrada.
 - **Previsão de carregamento**: data prevista (configurável, ex.: entrada + N dias) e
   **quantos dias faltam**.
-- **Ração recebida**: data, kg e tipo. Os porcos comem à vontade no comedouro tipo funil,
+- **Ração recebida**: dia que chegou, kg, fase (pré-inicial, inicial, crescimento,
+  terminação) e observações; total recebido no lote e por fase. Os porcos comem à vontade no comedouro tipo funil,
   então não há trato para anotar: a ração do lote é a soma do que foi recebido/colocado.
 - **Regulagem do comedouro**: como ficou o regulador do funil e por quê; cada regulagem fica
   no histórico até a próxima mudança.

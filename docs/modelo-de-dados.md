@@ -25,11 +25,12 @@ data_prevista_carregamento − hoje.
 | campo | tipo | observação |
 |---|---|---|
 | lote_id | ref | |
-| data | data | |
-| kg | decimal | |
-| tipo | texto | ex.: crescimento, terminação |
+| data | data | dia que chegou |
+| kg | decimal | aceita "15000" ou "15.000" |
+| tipo | lista | fase: Pré-inicial, Inicial, Crescimento, Terminação, Outra |
+| obs | texto | |
 
-O comedouro é tipo funil (à vontade): não há trato por horário. Ração do lote = soma destes
+A tela mostra o total recebido no lote e o total por fase. O comedouro é tipo funil (à vontade): não há trato por horário. Ração do lote = soma destes
 registros.
 
 ### `regulagem` (regulador do comedouro)
