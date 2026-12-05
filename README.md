@@ -1,4 +1,4 @@
-# Sítio App
+# App de Gestão Rural
 
 Aplicativo de celular para anotar e acompanhar o dia a dia do sítio.
 
