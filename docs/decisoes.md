@@ -18,6 +18,6 @@
 - Números aceitam vírgula (`23,5`).
 
 ## Pontos em aberto
-- Sincronização entre irmãos: Supabase × Firebase × planilha Google (Etapa 2).
+- Sincronização entre aparelhos e usuários: Supabase × Firebase × planilha Google (Etapa 2).
 - Repositório privado: o GitHub Pages em repositório privado exige plano pago; para publicar
   de graça, tornar o repositório público (os **dados** ficam no celular/banco, não no repo).

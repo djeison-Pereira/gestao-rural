@@ -1,112 +1,98 @@
-# App de Gestão Rural
+# Gestão Rural
 
-Aplicativo de celular para anotar e acompanhar o dia a dia do sítio.
+Aplicativo web progressivo (PWA) para a gestão de propriedades rurais: produção de suínos, piscicultura e rotina de tarefas, com indicadores calculados automaticamente e uso pensado para o celular.
 
-**Abrir / instalar:** https://djeison-pereira.github.io/gestao-rural/
+**Acessar o app:** https://djeison-pereira.github.io/gestao-rural/
+**Tecnologias:** HTML, CSS e JavaScript puros · Service Worker · Web App Manifest · GitHub Pages
 
-A ideia surgiu para ajudar a anotar sempre o pH da água do açude e as outras medições, e
-também acompanhar o lote do chiqueiro: quantos dias tem, quanto falta para carregar,
-ração, vacinas, veneno para rato etc.
+---
 
-## Divisões
+## Visão geral
 
-### 1. Chiqueiro
-- **Lote atual**: data de entrada, quantidade de animais, peso médio de entrada.
-- **Dias de lote**: calculado automaticamente a partir da data de entrada.
-- **Previsão de carregamento**: data prevista (configurável, ex.: entrada + N dias) e
-  **quantos dias faltam**.
-- **Ração recebida**: dia que chegou, kg, fase (pré-inicial, inicial, crescimento,
-  terminação) e observações; total recebido no lote e por fase. Os porcos comem à vontade no comedouro tipo funil,
-  então não há trato para anotar: a ração do lote é a soma do que foi recebido/colocado.
-- **Regulagem do comedouro**: como ficou o regulador do funil e por quê; cada regulagem fica
-  no histórico até a próxima mudança.
-- **Vacinação**: data, vacina, dose, observações.
-- **Veneno para rato**: data, local onde foi posto, produto.
-- **Planta do chiqueiro (interativa)**: na aba Chiqueiro aparece só o resumo (porcos, baias,
-  comedouros); tocando nele abre a planta numa tela própria, desenhada na vertical, com rolagem
-  (o chiqueiro tem uns 100 m): corredor no meio, de cima a baixo, e espaços dos dois lados. Além das baias dá
-  para pôr escritório, corredor vazio, carregador ou outro espaço. Cada espaço tem comprimento
-  e fundo (ajustáveis arrastando a borda); cada baia tem número, quantos porcos, sexo e quantos
-  comedouros pequenos e grandes. Mortes registradas na baia são descontadas da contagem.
-- **Mortalidade / ocorrências**: data, quantidade, baia, causa provável.
-- **Histórico de lotes**: lotes anteriores com resumo (duração, animais, ração total).
+No campo, boa parte do controle da produção ainda fica no papel ou na memória: quando o lote entrou, quanta ração chegou, como estava a água do açude na semana passada. O Gestão Rural reúne esses registros num só lugar e transforma as anotações em informação útil, como dias de lote, previsão de carregamento, estoque de ração e alertas de qualidade da água.
 
-### 2. Açude
-- **Peixes alojados**: dia que foram alojados, quantos, espécie; o app mostra os dias de
-  alojamento e quantos peixes restam, descontando os mortos anotados.
-- **Medições da água**: data e hora, pH, oxigênio e amônia (feitas juntas, com o aparelho
-  eletrônico); temperatura e transparência opcionais.
-- **Tratador automático**: anota a programação (horários que liga, segundos ligado, gramas
-  por segundo do motor). O app calcula a ração por vez, por dia e o total jogado; cada
-  programação fica no histórico até ser trocada.
-- **Ração dos peixes recebida**: dia que chegou, kg, tipo, valor pago. O app soma o recebido
-  e, descontando o que o tratador jogou, estima quanto tem em estoque e para quantos dias dá.
-- **Peixes mortos**: data, quantidade, espécie, tamanho e causa provável, com a medição da
-  água do mesmo dia ao lado.
-- **Gráfico do pH** (e das outras medições) ao longo do tempo, com faixa ideal destacada.
-- **Alertas**: aviso quando a medição sai da faixa ideal ou quando passa X dias sem medir.
+O app é instalado direto pelo navegador, sem loja de aplicativos, e mantém os dados no próprio aparelho, o que garante acesso mesmo onde a conexão é instável.
 
-### 3. Piscina
-- **Limpezas**: data, o que foi feito (aspirar, escovar, cloro, pH, filtro), produtos e
-  quantidades.
-- **Dias desde a última limpeza** na tela inicial.
+## Funcionalidades
 
-### 4. Trabalho (tarefas)
-- **Calendário do mês**: cada dia mostra um ponto se tem tarefa (laranja: a fazer, vermelho:
-  atrasada, verde: tudo feito). Tocar num dia mostra as tarefas dele.
-- **Tarefas do dia**: marcar como feita; "+ Tarefa" pede o que fazer e para que dia.
-- Em "hoje" aparecem também as tarefas atrasadas de dias anteriores.
+### Suinocultura (granja)
+- **Gestão de lotes:** data de entrada, quantidade de animais e peso médio, com cálculo automático dos dias de lote e contagem regressiva até o carregamento.
+- **Ração por fase:** registro de recebimentos (pré-inicial, inicial, crescimento e terminação), com totais por lote e por fase.
+- **Comedouros:** histórico de regulagens, com o motivo de cada ajuste.
+- **Sanidade e ocorrências:** vacinação, controle de roedores, mortalidade e ocorrências por baia.
+- **Planta interativa da granja:** baias e demais espaços editáveis por arraste (tamanho e ordem), com animais, sexo e comedouros por baia; as mortes registradas são descontadas da contagem.
+- **Histórico de lotes:** resumo dos lotes encerrados (duração, animais e ração total).
 
-## Primeiro uso e abas
-- Na primeira vez o app faz uma **introdução**: pede o nome e quais partes vão usar
-  (Chiqueiro, Açude, Piscina, Trabalho). Escolhendo Chiqueiro, pede o dia que os porcos foram
-  alojados e quantos (vira o primeiro lote); escolhendo Açude, o dia que os peixes foram
-  alojados e quantos.
-- Em ⚙️ → **Abas do app** dá para ligar e desligar cada aba depois. Aba desligada some da
-  barra de baixo e da tela inicial; os dados continuam guardados.
+### Piscicultura (açude)
+- **Alojamento:** espécie, quantidade e data, com o saldo de peixes descontando a mortalidade.
+- **Qualidade da água:** pH, oxigênio dissolvido, amônia, temperatura e transparência, com gráfico histórico e faixa ideal destacada.
+- **Alertas:** aviso quando uma medição sai da faixa ideal ou quando passa tempo demais sem medir.
+- **Tratador automático:** registro da programação, com cálculo da ração por acionamento, por dia e acumulada.
+- **Estoque de ração:** estimativa do saldo e de quantos dias ele ainda dura.
+- **Mortalidade:** registro com a medição da água do mesmo dia ao lado, para ajudar a identificar a causa.
 
-## Tela inicial (resumo)
-- Chiqueiro: lote com **X dias**, faltam **Y dias** para carregar.
-- Açude: último pH (e quando foi medido), peixes e dias de alojamento.
-- Piscina: última limpeza há **Z dias**.
-- Tarefas de hoje (dá para marcar como feita ali mesmo).
-- Botões rápidos só das abas ligadas.
+### Piscina e tarefas
+- **Piscina:** histórico de limpezas e produtos usados, com os dias desde a última limpeza.
+- **Tarefas:** calendário mensal com status (a fazer, atrasada, concluída); tarefas atrasadas aparecem automaticamente no dia atual.
 
-## Requisitos
-- Funcionar **sem internet** (no sítio o sinal pode ser fraco) e sincronizar quando tiver.
-- Fácil de usar no celular: poucos toques para anotar, campos grandes.
-- Mais de uma pessoa usando (irmãos) vendo os mesmos dados.
-- Exportar os dados (planilha/CSV) e fazer backup.
+### Geral
+- Painel inicial com o resumo de cada módulo e atalhos rápidos.
+- Configuração guiada no primeiro acesso; cada módulo pode ser ligado ou desligado.
+- Backup e restauração dos dados (JSON) e exportação de cada módulo para planilha (CSV).
 
-## Tecnologia
-**PWA** em HTML/CSS/JavaScript puro, sem etapa de build: app web instalável no celular que
-funciona offline. Ver [docs/decisoes.md](docs/decisoes.md).
+## Arquitetura e decisões técnicas
 
-| arquivo | o que é |
+- **PWA sem frameworks e sem etapa de build:** o app é pequeno, não tem dependências para manter e é publicado copiando os arquivos.
+- **Offline-first:** um service worker guarda o app em cache e os registros ficam no armazenamento local do navegador, com pedido de armazenamento persistente. A migração para IndexedDB está prevista caso o volume cresça (por exemplo, com fotos).
+- **Formulários declarativos:** os campos de cada coleção são descritos por dados (`FORMS` em `app.js`); incluir um campo novo é acrescentar uma linha.
+- **Mobile-first:** poucos toques por registro, campos grandes e números com vírgula decimal (`23,5`).
+- **Publicação contínua:** cada push na branch `main` publica a nova versão no GitHub Pages.
+
+Mais detalhes em [docs/decisoes.md](docs/decisoes.md).
+
+## Estrutura do projeto
+
+| Arquivo | Função |
 |---|---|
-| `index.html` | casca da página (topo, abas, diálogo) |
-| `app.js` | dados, formulários, telas, backup |
-| `style.css` | visual (pensado para celular) |
-| `sw.js` | service worker: abre sem internet |
-| `manifest.webmanifest`, `icons/` | instalação na tela inicial |
+| `index.html` | Estrutura da página (topo, abas e diálogos) |
+| `app.js` | Dados, formulários, telas, cálculos e backup |
+| `style.css` | Estilos, com layout pensado para celular |
+| `sw.js` | Service worker (cache e uso offline) |
+| `manifest.webmanifest`, `icons/` | Instalação na tela inicial |
+| `docs/` | Modelo de dados, decisões técnicas e roadmap |
 
-### Rodar no computador
+## Como usar
+
+### Instalar no celular
+- **Android:** abrir o link do app no Chrome → menu ⋮ → **Instalar app** (ou **Adicionar à tela inicial**).
+- **iPhone:** abrir no Safari → **Compartilhar** → **Adicionar à Tela de Início**.
+
+### Rodar localmente
 ```powershell
 python -m http.server 5173
 ```
-Depois abrir http://localhost:5173.
+Depois, abrir http://localhost:5173.
 
-### Instalar no celular
-Abrir https://djeison-pereira.github.io/gestao-rural/ no Chrome do celular → menu ⋮ →
-**Instalar app / Adicionar à tela inicial**. No iPhone: Safari → Compartilhar →
-**Adicionar à Tela de Início**. Cada `git push` na `main` publica a versão nova.
+## Dados e privacidade
 
-### Onde ficam os dados
-No próprio celular (armazenamento do navegador). **Não** vão para o GitHub. Para não perder,
-usar ⚙️ → **Baixar backup** de vez em quando; o mesmo arquivo serve para passar os dados para
-outro celular (**Restaurar backup**). Também dá para baixar cada parte como planilha (CSV).
+Os dados ficam somente no aparelho e não são enviados a nenhum servidor nem ao GitHub. Para não perder nada, use ⚙️ → **Baixar backup** periodicamente; o mesmo arquivo serve para levar os dados a outro aparelho com **Restaurar backup**.
+
+## Roadmap
+
+- [ ] Login e sincronização entre vários aparelhos (Supabase ou Firebase)
+- [ ] Registro de quem fez cada anotação
+- [ ] Fotos nos registros
+- [ ] Relatório por lote: duração, ração total, conversão alimentar e mortalidade
+- [ ] Lembretes de vacinação e de carregamento
+
+Etapas e andamento em [docs/roadmap.md](docs/roadmap.md).
 
 ## Documentação
-- [docs/modelo-de-dados.md](docs/modelo-de-dados.md): tabelas e campos.
-- [docs/roadmap.md](docs/roadmap.md): etapas do desenvolvimento.
-- [docs/decisoes.md](docs/decisoes.md): decisões de tecnologia.
+
+- [Modelo de dados](docs/modelo-de-dados.md): coleções, campos e cálculos.
+- [Decisões técnicas](docs/decisoes.md): escolhas de tecnologia e pontos em aberto.
+- [Roadmap](docs/roadmap.md): etapas do desenvolvimento.
+
+---
+
+Desenvolvido por **Djeison Diogo Pereira** · [LinkedIn](https://www.linkedin.com/in/djeison-pereira-990b4b183) · [GitHub](https://github.com/djeison-Pereira)

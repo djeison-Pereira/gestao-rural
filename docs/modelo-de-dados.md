@@ -2,7 +2,7 @@
 
 Todos os registros têm `id`, `criado_em`, `atualizado_em` e `criado_por` (quem anotou).
 
-## Chiqueiro
+## Suinocultura (granja)
 
 ### `lote`
 | campo | tipo | observação |
@@ -83,7 +83,7 @@ registros.
 | com_pequenos / com_grandes | inteiro | comedouros tipo funil |
 | obs | texto | |
 
-Porcos, sexo e comedouros só valem para baia. A planta é desenhada na vertical (o chiqueiro tem
+Porcos, sexo e comedouros só valem para baia. A planta é desenhada na vertical (a granja tem
 uns 100 m), dentro de uma caixa que rola, e mostra quantos metros estão desenhados em cada lado.
 
 `ocorrencia_chiqueiro` ganha o campo `baia` (id da baia, opcional).

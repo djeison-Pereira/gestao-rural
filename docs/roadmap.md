@@ -9,7 +9,7 @@
 ## Etapa 1: MVP no celular (offline, um aparelho)
 - [x] PWA instalável, dados guardados no próprio celular (localStorage).
 - [x] Tela inicial com o resumo (dias de lote, dias para carregar, último pH, última limpeza).
-- [x] Cadastro de lote e registros de ração, vacina, veneno para rato, ocorrências; encerrar
+- [x] Cadastro de lote e registros de ração, vacina, controle de roedores, ocorrências; encerrar
       lote e histórico de lotes.
 - [x] Registro de medições do açude, gráfico do pH com faixa ideal e alertas.
 - [x] Registro de limpeza da piscina.
