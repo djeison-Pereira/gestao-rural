@@ -15,7 +15,7 @@
 - [x] Registro de limpeza da piscina.
 - [x] Diário de trabalho com filtro por área e totais do mês.
 - [x] Backup (baixar/restaurar JSON) e exportar CSV para planilha.
-- [x] Publicar no GitHub Pages: https://djeison-pereira.github.io/sitio-app/
+- [x] Publicar no GitHub Pages: https://djeison-pereira.github.io/gestao-rural/
 - [ ] Testar no celular de verdade com quem vai usar.
 
 ## Etapa 2: vários celulares
