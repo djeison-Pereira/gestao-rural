@@ -21,7 +21,7 @@ const CONFIG_PADRAO = {
 
 /** Abas que dá para ligar/desligar em ⚙️ (Início e ⚙️ estão sempre lá). */
 const ABAS = [
-  { k: 'chiqueiro', l: 'Chiqueiro', i: '🐷' },
+  { k: 'chiqueiro', l: 'Granja', i: '🐷' },
   { k: 'acude', l: 'Açude', i: '🐟' },
   { k: 'piscina', l: 'Piscina', i: '🏊' },
   { k: 'trabalho', l: 'Trabalho', i: '🛠️' },
@@ -614,10 +614,10 @@ function numerosPlanta() {
   </div>`;
 }
 
-/** Na aba Chiqueiro: só o resumo. A planta abre numa tela própria (#planta). */
+/** Na aba Granja (chave interna 'chiqueiro'): só o resumo. A planta abre numa tela própria (#planta). */
 function cartaoBaias() {
   return `<a class="cartao" href="#planta">
-    <h2>🏠 Planta do chiqueiro<span class="acao suave">abrir ›</span></h2>
+    <h2>🏠 Planta da granja<span class="acao suave">abrir ›</span></h2>
     ${db.baias.length ? numerosPlanta() : '<div class="suave">Nenhuma baia ainda. Toque aqui para montar a planta.</div>'}
   </a>`;
 }
@@ -630,7 +630,7 @@ function telaPlanta() {
       <button class="baia-add" data-novo-espaco="${l}" aria-label="Adicionar escritório, corredor ou outro espaço no lado ${nomeLado(l)}">+ Outro espaço</button>
     </div></div>`;
   return `<div class="planta-barra">
-      <a class="btn sec pequeno" href="#chiqueiro">‹ Chiqueiro</a>
+      <a class="btn sec pequeno" href="#chiqueiro">‹ Granja</a>
       ${db.baias.length ? `<button class="pequeno ${modoTamanho ? '' : 'sec'}" data-modo-tamanho>${modoTamanho ? '✔ Pronto' : '📐 Ajustar planta'}</button>` : ''}
     </div>
     <div class="planta-scroll grande"><div class="planta">
@@ -641,7 +641,7 @@ function telaPlanta() {
     <p class="suave">${modoTamanho
       ? 'Segure o meio de um espaço e arraste para mudar a ordem (pode passar para o outro lado do corredor). As faixas verdes mudam o tamanho: a de baixo, o comprimento; a de fora, o fundo. Para rolar, arraste pelo corredor.'
       : db.baias.length ? 'Toque num espaço para mudar porcos, comedouros ou número. Para mudar a ordem ou o tamanho, use "📐 Ajustar planta". Os botões "+ Baia" e "+ Outro espaço" ficam no fim de cada lado.'
-        : 'Monte o chiqueiro de cima para baixo: use "+ Baia" e "+ Outro espaço" (escritório, corredor vazio, carregador) de cada lado do corredor.'}</p>
+        : 'Monte a granja de cima para baixo: use "+ Baia" e "+ Outro espaço" (escritório, corredor vazio, carregador) de cada lado do corredor.'}</p>
     ${db.baias.length ? numerosPlanta() : ''}`;
 }
 
@@ -987,8 +987,8 @@ const comObs = (r, ...partes) => juntar(...partes, r.obs ? esc(r.obs) : '');
 
 const TELAS = {
   inicio: { titulo: 'Sítio', render: telaInicio },
-  chiqueiro: { titulo: 'Chiqueiro', render: telaChiqueiro },
-  planta: { titulo: 'Planta do chiqueiro', render: telaPlanta, aba: 'chiqueiro' },
+  chiqueiro: { titulo: 'Granja', render: telaChiqueiro },
+  planta: { titulo: 'Planta da granja', render: telaPlanta, aba: 'chiqueiro' },
   acude: { titulo: 'Açude', render: telaAcude },
   piscina: { titulo: 'Piscina', render: telaPiscina },
   trabalho: { titulo: 'Trabalho', render: telaTrabalho },
@@ -1045,7 +1045,7 @@ function telaInicio() {
   ].filter(Boolean);
 
   const cartoes = [
-    abaLigada('chiqueiro') && `<a class="cartao" href="#chiqueiro"><h2>🐷 Chiqueiro</h2>${chiq}</a>`,
+    abaLigada('chiqueiro') && `<a class="cartao" href="#chiqueiro"><h2>🐷 Granja</h2>${chiq}</a>`,
     abaLigada('acude') && `<a class="cartao" href="#acude"><h2>🐟 Açude</h2>${acude}${peixesTxt}${tratTxt}${racaoPeixesTxt}</a>`,
     abaLigada('piscina') && `<a class="cartao" href="#piscina"><h2>🏊 Piscina</h2>${pisc}</a>`,
     abaLigada('trabalho') && `<section class="cartao"><h2>📅 Tarefas de hoje<a class="acao suave" href="#trabalho">calendário</a></h2>${trab}</section>`,
@@ -1470,7 +1470,7 @@ function telaIntro() {
     <fieldset class="campo"><legend>O que vocês vão usar?</legend><div class="opcoes">
       ${ABAS.map((a) => `<label><input type="checkbox" name="intro-aba" value="${a.k}" checked>${a.i} ${a.l}</label>`).join('')}
     </div></fieldset>
-    <fieldset class="campo" id="intro-chiqueiro"><legend>🐷 Lote do chiqueiro</legend>
+    <fieldset class="campo" id="intro-chiqueiro"><legend>🐷 Lote da granja</legend>
       <label class="campo">Dia que os porcos foram alojados <span class="req">*</span><input type="date" id="intro-porcos-data" value="${hoje()}"></label>
       <label class="campo">Quantos porcos <span class="req">*</span><input id="intro-porcos-qtd" inputmode="numeric" autocomplete="off" placeholder="Ex.: 500"></label>
     </fieldset>
@@ -1562,7 +1562,7 @@ document.addEventListener('click', (e) => {
     return;
   }
   if (d.novoEspaco) {
-    abrirForm('baias', null, { tipo: 'Escritório', lado: d.novoEspaco, ordem: proximaOrdem(d.novoEspaco), _titulo: 'Espaço do chiqueiro' });
+    abrirForm('baias', null, { tipo: 'Escritório', lado: d.novoEspaco, ordem: proximaOrdem(d.novoEspaco), _titulo: 'Espaço da granja' });
     return;
   }
   if ('modoTamanho' in d) {

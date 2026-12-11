@@ -1,7 +1,7 @@
 {
   "name": "Sítio: anotações",
   "short_name": "Sítio",
-  "description": "Anotações do sítio: chiqueiro, açude, piscina e diário de trabalho.",
+  "description": "Gestão rural: granja de suínos, açude, piscina e tarefas.",
   "lang": "pt-BR",
   "start_url": "./#inicio",
   "scope": "./",
